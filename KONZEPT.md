@@ -1,0 +1,95 @@
+# Trainings-App – Konzept Version 1
+
+Stand: 6.12.2026. Nur Konzept und Datenmodell, noch kein Code.
+Die Bildschirmskizzen liegen in `skizzen.html` (im Browser öffnen). Das JSON-Format steht in `DATENFORMAT_FITNESSCOACH.md`.
+
+## Kurzfassung
+
+Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale App und auch ohne Netz funktioniert. **Pläne werden nie am Handy getippt.** Der Fitnesscoach schreibt sie als JSON, und du fügst sie mit einem Tipp ein. Im Studio hakst du Sätze ab: Gewicht und Wiederholungen sind vorausgefüllt, die Werte vom letzten Mal stehen daneben. Nach dem Training teilst du einen Export direkt an die Claude-App. Die Daten liegen nur auf dem iPhone, es gibt keinen Server, kein Konto und keine Fremd-API.
+
+## Was Gainsfire schlecht macht und wie die App es löst
+
+| Problem bei Gainsfire | Lösung |
+|---|---|
+| Pläne müssen am Handy eingetippt werden | Plan kommt als JSON vom Fitnesscoach: kopieren, in der App einfügen, fertig |
+| Umständliches Handling im Training | Ein Bildschirm pro Übung. Ein Satz ist im Normalfall **ein Tipp** (Haken), weil alles vorausgefüllt ist |
+| Unübersichtliche Oberfläche | Große Ziffern und Tasten für eine Hand, dunkles Design, nur das Nötige auf dem Schirm |
+
+## Datenfluss
+
+```
+ Fitnesscoach (Claude-Projekt)                       iPhone: Trainings-App
+ ─────────────────────────────                       ─────────────────────
+ erzeugt Plan-JSON  ──── kopieren / Datei ────────▶  Plan importieren
+                                                     Training tracken
+ wertet aus  ◀──── Teilen-Menü / kopieren ─────────  Export (JSON)
+
+ Gainsfire-PDFs ──▶ Fitnesscoach wandelt um ──▶ Import in die App (einmalig)
+```
+
+- **Plan rein:** In der Claude-App den JSON-Codeblock kopieren → in der Trainings-App „Plan einfügen“. Alternativ als Datei in „Dateien“ speichern und auswählen. Die App zeigt vor dem Übernehmen eine Vorschau (Name, Tage, Übungen, was sich ändert).
+- **Daten raus:** „Export für Fitnesscoach“ mit Zeitraum (4 Wochen / 3 Monate / alles). Das Teilen-Menü von iOS schickt die Datei direkt an die Claude-App. Alternativ in die Zwischenablage kopieren.
+- **Gainsfire:** Gainsfire liefert pro Training ein PDF. Die App liest keine PDFs. Stattdessen lädst du die PDFs in den Fitnesscoach, er wandelt sie nach Abschnitt 8.3 der Formatbeschreibung um, und du importierst die Datei einmalig. Die Gainsfire-Namen werden über `aliases` den neuen Übungen zugeordnet, damit z. B. „Latziehen zur Brust“ im Verlauf von „Latzug“ auftaucht.
+
+## Begriffe
+
+- **Plan:** ein Trainingstag, wie du ihn kennst, z. B. „Plan A“.
+- **Planpaket:** das, was der Fitnesscoach auf einmal liefert, z. B. „Wiedereinstieg Dez 2026“ mit Plan A und Plan B. Im JSON heißt das Paket `plans`, die Pläne darin `days`.
+
+## Funktionen in Version 1
+
+1. **Planübersicht:** alle aktiven Pläne als Karten mit Name, Anzahl Übungen, den ersten Übungen und „zuletzt trainiert“. Du wählst jedes Mal selbst, welchen Plan du heute machst. Der Plan, der im Wechsel dran wäre, ist nur als „Vorschlag“ markiert. Pläne aus einem Import stehen als Gruppe zusammen (z. B. „Wiedereinstieg Dez 2026“ mit Plan A und B). Ältere Gruppen kommen ins Archiv, ihr Verlauf bleibt erhalten. So bleibt die Übersicht auch bei vielen gespeicherten Plänen kurz. Aus dem Archiv lässt sich ein Plan jederzeit zurückholen.
+2. **Training:**
+   - eine Übung pro Bildschirm: Ziel (z. B. 3 × 8–12 · 31 kg) und „Letztes Mal“ mit Datum und allen Sätzen
+   - Sätze vorausgefüllt (Regeln: Formatbeschreibung Abschnitt 6), Gewicht und Wiederholungen mit +/– oder per Ziffernfeld änderbar
+   - Haken setzen → Satz gespeichert, Pausentimer startet
+   - optional nach dem Haken: „locker / passt / am Limit“ antippen
+   - Doppelprogression-Hinweis „Ziel erreicht – heute +2,5 kg?“ mit Übernehmen-Taste
+   - Satz hinzufügen, Übung überspringen, Reihenfolge frei (z. B. wenn ein Gerät belegt ist), Notiz zur Übung
+   - Training übersteht App-Wechsel und Sperren: Jeder Haken wird sofort gespeichert
+3. **Pausentimer:** große Restzeit, ±15 s, Überspringen, Vorschau auf den nächsten Satz. Für die Tasche gibt es eine Alarm-Taste (siehe unten).
+4. **Abschluss:** Dauer, Sätze, Steigerungen, Notiz zum Training, „Für Fitnesscoach teilen“.
+5. **Verlauf je Übung:** Gewichtskurve über die Zeit (Gainsfire-Daten grau, dann der neue Plan), Liste aller Trainings mit Sätzen, Bestwert.
+6. **Daten:** Plan einfügen, Export für Fitnesscoach, Komplettsicherung und Wiederherstellung, Erinnerung an die Sicherung.
+7. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
+
+**Bewusst nicht in Version 1:** Plan am Handy bearbeiten (nur Notizen und Gewichtssprung je Gerät), Wochenzyklen, Supersätze, Zeitübungen, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
+
+## Pausenalarm bei gesperrtem Bildschirm – Optionen
+
+Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.
+
+| Option | Klingelt gesperrt? | Aufwand | Haken |
+|---|---|---|---|
+| **A. App-Timer, Bildschirm bleibt an** (Wake Lock) | nein, nur wenn die App offen ist | gering | Kein Vibrieren. Ton nur bei offener App. Kostet etwas Akku. Wake Lock funktioniert in Home-Bildschirm-Apps erst seit iOS 18.4 |
+| **B. Kurzbefehl startet iOS-Timer:** Taste „Alarm aufs iPhone“ öffnet einen Kurzbefehl, der den normalen Timer der Uhr-App stellt | **ja**, mit Ton und Vibration | einmalig einen Kurzbefehl anlegen, danach ein Tipp | Kurzer Wechsel in die Kurzbefehle-App, zurück über „◀“ oben links. ±15 s in der App ändert den iOS-Timer nicht mehr |
+| **C. Web Push über eigenen Mini-Server** (z. B. Cloudflare Worker, kostenlos) | **ja**, als Mitteilung mit Ton | hoch: Server, Schlüssel, Push-Erlaubnis | Braucht Netz im Studio, ein paar Sekunden Verzögerung. Weicht vom Prinzip „kein Server“ ab |
+| **D. Audio-Trick:** App spielt eine Tonspur „Stille + Gong“, die beim Sperren weiterläuft | unzuverlässig | mittel | Unterbricht deine eigene Musik, in Home-Bildschirm-Apps wackelig, kann nach iOS-Updates brechen. Höchstens als Experiment |
+
+**Empfehlung für Version 1: A + B.** Liegt das Handy neben dir, läuft der App-Timer bei angelassenem Bildschirm. Steckst du es ein, tippst du einmal „Alarm aufs iPhone“, und der iOS-Timer klingelt in der Tasche. Nervt der App-Wechsel bei B auf Dauer, ist C der Ausbau für Version 2. Ob B den App-Wechsel stört und wie laut A im Studio ist, testen wir früh am echten Gerät.
+
+## Technik-Eckpunkte (ohne Code)
+
+- **Statische Web-App:** HTML, CSS, JavaScript, Manifest und Service Worker für den Offline-Betrieb. Kein Server, kein Build-Zwang. Entwickeln auf Windows reicht, du brauchst keinen Mac und kein Apple Developer Program.
+- **Speicher:** IndexedDB auf dem iPhone. Home-Bildschirm-Apps sind von der 7-Tage-Löschregel von Safari ausgenommen. Aber: **Löschst du das App-Symbol, sind die Daten weg.** Deshalb erinnert die App alle paar Trainings an eine Komplettsicherung.
+- **Daten hängen an der Web-Adresse.** Ziehst du später auf eine andere Adresse um, nimmst du die Daten per Sicherung und Wiederherstellung mit.
+- **Teilen:** Das iOS-Teilen-Menü für Exportdateien funktioniert in Web-Apps. Fallback ist Kopieren in die Zwischenablage.
+- **Prüfung beim Import:** Die App prüft jede Datei gegen das Format und meldet Fehler verständlich, z. B. „Übung ‚latzug‘ fehlt im Katalog“, statt halb zu importieren.
+
+## Hosting: GitHub Pages (kostenlos, HTTPS)
+
+1. Öffentliches Repository anlegen, z. B. `trainings-app`. Öffentlich ist nur der Code, deine Trainingsdaten verlassen nie das iPhone.
+2. Repository → Settings → Pages → „Deploy from a branch“, Branch `main`, Ordner `/` (root).
+3. Nach ca. 1 Minute läuft die App unter `https://<dein-name>.github.io/trainings-app/`, HTTPS ist automatisch dabei.
+4. Auf dem iPhone: Adresse in **Safari** öffnen → Teilen → „Zum Home-Bildschirm“. Ab dann startet sie als eigene App ohne Browserleiste.
+5. Updates: Änderungen pushen, die App lädt sie beim nächsten Start.
+
+Alternative, falls der Code doch privat sein soll: **Cloudflare Pages** (kostenlos, privates Repository möglich). Für Option C (Push) wäre Cloudflare ohnehin der passende Ort.
+
+## Offene Punkte
+
+1. ~~Kurzhanteln in Gainsfire~~ – geklärt am 6.12.2026: Gainsfire zeigt das Gewicht **je Hand** (`perHand`), die Umwandlung übernimmt es unverändert.
+2. **Rudern Seilzug eng:** Der Plan nennt 30 kg mit Start bei 20 kg, in Gainsfire waren es zuletzt 16,5 kg. Im Beispielplan steht 20 kg als Startgewicht mit Hinweis. Kurz mit dem Fitnesscoach klären.
+3. **Gewichtsstufen der Geräte:** Gainsfire zeigt Werte wie 31, 34,5, 38 oder 56,5 kg, die Geräte haben also unterschiedliche Stufen. Vorschlag: Die App merkt sich je Übung den zuletzt verwendeten Sprung. Der Fitnesscoach muss `stepKg` nur angeben, wenn er ihn kennt.
+4. **Weitere Gainsfire-PDFs:** Wie viele gibt es? Der Fitnesscoach kann sie in Stapeln umwandeln.
+5. **Technik:** reines JavaScript oder ein kleines Framework. Das entscheiden wir in der Code-Sitzung.

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trainings-App Skizzen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE everyday: a product mock-up a designer would hand over before the build
+   IDEA the app itself: six iPhone screens lined up like a click-through on the studio wall
+   PICTURE the phones are the picture, at true iPhone proportions, dark gym UI with real plan data
+   COLOUR concrete ground, graphite app, signal orange for the active set, green for done
+   TYPE Schibsted Grotesk for the page, Inter inside the phones (neutral, platform-like)
+   LAYOUT title over a 3-column grid of phones (2 at 720px, swipe row on phones), then timer options and data flow */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe7,#141516);--ink:light-dark(#16181b,#ecebe7);--mut:light-dark(#5d6168,#a3a7ad);--line:light-dark(#d3d1cb,#2c2e31);--panel:light-dark(#ffffff,#1d1f22);--acc:#ff6a2b;--ok:#34c77b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0 0 12px}
+.lead{max-width:68ch;margin:0;color:var(--mut)}
+.sample{font-size:13px;color:var(--mut);margin:14px 0 0}
+.wall{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 28px;margin-top:32px}
+@media(max-width:1020px){.wall{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.wall{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:16px;padding-bottom:12px}.wall figure{flex:0 0 86%;scroll-snap-align:center}}
+figure{margin:0;display:flex;flex-direction:column;align-items:center}
+figcaption{max-width:320px;margin-top:14px;font-size:15px;line-height:1.45}
+figcaption b{display:block;font-size:17px;margin-bottom:2px}
+.nav{display:none;gap:8px;justify-content:center;margin-top:8px}
+@media(max-width:640px){.nav{display:flex}}
+.nav button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+/* phone */
+.phone{width:100%;max-width:312px;aspect-ratio:312/660;border-radius:46px;background:#050607;padding:10px;box-shadow:0 1px 0 #3a3d42 inset,0 18px 40px -22px rgba(0,0,0,.55)}
+.scr{position:relative;height:100%;border-radius:37px;overflow:hidden;background:#111316;color:#eef0f2;font:14px/1.35 Inter,system-ui,sans-serif;display:flex;flex-direction:column}
+.sb{display:flex;justify-content:space-between;align-items:center;padding:12px 24px 6px;font-weight:600;font-size:13px}
+.isl{width:84px;height:24px;border-radius:14px;background:#000}
+.body{flex:1;display:flex;flex-direction:column;gap:10px;padding:6px 14px 12px;overflow:hidden}
+.ah{display:flex;justify-content:space-between;align-items:baseline}
+.ah h3{margin:0;font-size:24px;letter-spacing:-.01em}
+.m{color:#9aa0a7}
+.card{background:#1c1f24;border-radius:16px;padding:12px}
+.big{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:14px;font-weight:600;font-size:15px;background:#2a2e35;color:#eef0f2}
+.btn.p{background:var(--acc);color:#1a0d05}
+.btn.g{background:transparent;border:1px solid #343840}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lbl{font-size:13px;color:#9aa0a7;font-weight:500}
+.li{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #23272c}
+.li:last-child{border-bottom:0}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #23272c;padding:8px 6px 16px;text-align:center;font-size:13px;color:#8a9097}
+.tabs .on{color:var(--acc);font-weight:600}
+.tabs svg{display:block;margin:0 auto 2px}
+.prog{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+.prog i{height:5px;border-radius:3px;background:#2a2e35}
+.prog i.d{background:var(--ok)}.prog i.a{background:var(--acc)}
+.hint{background:color-mix(in srgb,var(--acc) 16%,#1c1f24);border:1px solid color-mix(in srgb,var(--acc) 45%,transparent);border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chip{display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border-radius:15px;background:#2a2e35;font-size:13px;font-weight:500}
+.chip.on{background:#e9ecef;color:#111}
+.chip.acc{background:var(--acc);color:#1a0d05;font-weight:600}
+.pick{display:grid;gap:6px}
+.pick.on{border:1.5px solid var(--acc)}
+.pn{font-size:22px;letter-spacing:-.01em}
+.ex{font-size:13px;color:#c7cbd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:12px;background:#1c1f24}
+.set .n{color:#9aa0a7;font-weight:600}
+.set.d .ck{background:var(--ok)}
+.set.w{opacity:.45}
+.ck{width:34px;height:34px;border-radius:17px;display:grid;place-items:center;background:#2a2e35}
+.act{background:#22262c;border:1.5px solid var(--acc);border-radius:16px;padding:10px;display:grid;gap:10px}
+.step{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center}
+.step span{font-size:26px;font-weight:700;letter-spacing:-.01em}
+.step small{display:block;font-size:13px;color:#9aa0a7;font-weight:500}
+.step b{height:44px;border-radius:12px;background:#2f343b;display:grid;place-items:center;font-size:22px;font-weight:500}
+.bigck{min-height:52px;border-radius:14px;background:var(--ok);color:#06210f;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:16px}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:96px;background:#181b1f;border-radius:26px 26px 0 0;padding:14px 16px 18px;display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.grab{width:40px;height:5px;border-radius:3px;background:#3a3f46;margin:0 auto}
+.ring{position:relative;width:180px;height:180px;margin:4px auto 0}
+.ring svg{position:absolute;inset:0}
+.ring div{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring b{font-size:46px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.alarm{display:flex;gap:10px;align-items:center;border:1px solid #343840;border-radius:14px;padding:10px 12px}
+.alarm svg{flex:none}
+.chart{height:150px}
+.chart svg{width:100%;height:100%}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stats .card{padding:10px}
+.stats b{display:block;font-size:18px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);background:#23272c;border-radius:12px;padding:3px;font-size:13px;text-align:center}
+.seg span{padding:8px 0;border-radius:9px}
+.seg .on{background:#3a3f47;font-weight:600}
+.done{width:64px;height:64px;border-radius:32px;background:var(--ok);display:grid;place-items:center;margin:8px auto 0}
+.ta{border:1px solid #343840;border-radius:12px;padding:10px;color:#cfd3d8;min-height:64px}
+/* lower sections */
+.cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:40px;align-items:start}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--panel);font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mut);font-weight:500}
+td:first-child{font-weight:700;width:30%}
+.yes{color:#1f9d5b;font-weight:700}.no{color:#c0392b;font-weight:700}.mid{color:var(--mut);font-weight:700}
+:root[data-theme=dark] .yes{color:var(--ok)}
+.rec{background:var(--panel);border-left:4px solid var(--acc);padding:16px 18px;margin-top:16px}
+.flow{display:grid;gap:12px;counter-reset:f}
+.flow div{background:var(--panel);padding:14px 16px;border:1px solid var(--line);border-radius:12px}
+.flow b{display:block}
+.files{font-size:15px;color:var(--mut);margin-top:18px}
+code{font-size:14px;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 8px;width:auto;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);font-weight:500;text-align:left}}
+@media(prefers-reduced-motion:no-preference){.ring circle.arc{transition:stroke-dashoffset .6s}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>Trainings-App: so sieht Version 1 aus</h1>
+<p class="lead">Sechs Bildschirme vom Start bis zum Export. Pläne kommen als JSON vom Fitnesscoach, im Studio ist ein Satz meist ein Tipp, und nach dem Training geht der Export per Teilen-Menü zurück an Claude.</p>
+<p class="sample">Beispieldaten: dein Plan A und Plan B ab 6.12.2026. Die Trainings ab 6.12. sind ausgedacht, um die Screens zu füllen.</p>
+
+<div class="wall" id="wall">
+
+<figure id="s1"><div class="phone"><div class="scr">
+<div class="sb"><span>9:41</span><span class="isl"></span><span>87 %</span></div>
+<div class="body">
+<div class="ah"><h3>Pläne</h3><span class="m">Mi, 16. Dez.</span></div>
+<span class="lbl">Wiedereinstieg Dez 2026 · seit 6.12.</span>
+<div class="card pick on">
+<div class="ah"><b class="pn">Plan A</b><span class="chip acc">Vorschlag</span></div>
+<span class="m" style="font-size:13px">8 Übungen · 22 Sätze · zuletzt Fr 11.12.</span>
+<span class="ex">Bankdrücken, Beinpresse, Latzug, Beinbeugen, Seitheben …</span>
+<div class="btn p">Plan A starten</div>
+</div>
+<div class="card pick">
+<div class="ah"><b class="pn">Plan B</b><span class="m" style="font-size:13px">vor 2 Tagen</span></div>
+<span class="m" style="font-size:13px">8 Übungen · 22 Sätze · zuletzt Mo 14.12.</span>
+<span class="ex">Schrägbank KH, Rudern, KH-Kniebeugen, Schulterdrücken …</span>
+<div class="btn">Plan B starten</div>
+</div>
+<div class="card" style="display:flex;justify-content:space-between;align-items:center"><span><b>Archiv</b> <span class="m">· ältere Pläne</span></span><span class="m" style="font-size:20px">›</span></div>
+<div class="m" style="font-size:13px">Letzte Sicherung vor 9 Tagen · <span style="color:var(--acc)">Jetzt sichern</span></div>
+</div>
+<nav class="tabs"><span class="on"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l7-6 7 6v8H3z"/></svg>Pläne</span><span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16l5-6 4 3 5-8"/></svg>Verlauf</span><span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg>Mehr</span><span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg>Daten</span></nav>
+</div></div>
+<figcaption><b>1 · Planübersicht</b>Alle aktiven Pläne auf einen Blick, gruppiert nach Planpaket. Du wählst frei, was du heute machst; der Plan, der im Wechsel dran wäre, ist nur als Vorschlag markiert. Ältere Pakete wandern ins Archiv, damit die Liste auch bei vielen Plänen kurz bleibt.</figcaption></figure>
+
+<figure id="s2"><div class="phone"><div class="scr">
+<div class="sb"><span>18:24</span><span class="isl"></span><span>81 %</span></div>
+<div class="body">
+<div class="ah"><span><b>Plan A</b> <span class="m">· 14:32</span></span><span style="color:var(--acc);font-weight:600">Beenden</span></div>
+<div class="prog"><i class="d"></i><i class="a"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div><div class="ah"><h3>Beinpresse</h3><span class="m">2 / 8</span></div>
+<div class="m">Ziel 3 × 8–12 · 100 kg</div>
+<div style="font-size:13px;margin-top:2px"><span class="m">Letztes Mal Fr 11.12.:</span> 100×12 · 100×12 · 100×12</div></div>
+<div class="hint"><span style="font-size:13px"><b>Ziel erreicht.</b><br>Heute 102,5 kg?</span><span class="chip on">Übernommen</span></div>
+<div class="set d"><span class="n">1</span><span><b>102,5 kg × 10</b> <span class="chip on" style="min-height:24px;margin-left:4px">passt</span></span><span class="ck"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#06210f" stroke-width="2.6"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span></div>
+<div class="act">
+<div class="row2"><div class="step"><b>–</b><span>102,5<small>kg</small></span><b>+</b></div><div class="step"><b>–</b><span>10<small>Wdh.</small></span><b>+</b></div></div>
+<div class="bigck"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="#06210f" stroke-width="2.6"><path d="M3 8.5l3.2 3L13 4.5"/></svg>Satz 2 erledigt</div>
+</div>
+<div class="set w"><span class="n">3</span><span>102,5 kg × 10</span><span class="ck"></span></div>
+<div class="row3" style="font-size:13px;text-align:center;color:#c7cbd0"><span>+ Satz</span><span>Überspringen</span><span>Notiz</span></div>
+<div class="m" style="font-size:13px;margin-top:auto">Danach: Latzug · 3 × 8–12 · 45 kg</div>
+</div>
+</div></div>
+<figcaption><b>2 · Training</b>Ziel und letzte Werte stehen oben. Die Sätze sind vorausgefüllt, ein Haken speichert. Wurde beim letzten Mal überall das obere Ende erreicht, schlägt die App +2,5 kg vor.</figcaption></figure>
+
+<figure id="s3"><div class="phone"><div class="scr">
+<div class="sb"><span>18:26</span><span class="isl"></span><span>81 %</span></div>
+<div class="body" style="opacity:.5"><div class="ah"><h3>Beinpresse</h3><span class="m">2 / 8</span></div></div>
+<div class="dim"></div>
+<div class="sheet">
+<div class="grab"></div>
+<div class="m" style="text-align:center">Pause</div>
+<div class="ring"><svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="10"/><circle class="arc" cx="90" cy="90" r="80" fill="none" stroke="#ff6a2b" stroke-width="10" stroke-linecap="round" stroke-dasharray="502.65" stroke-dashoffset="100.5" transform="rotate(-90 90 90)"/></svg><div><b>1:12</b><span class="m">von 1:30</span></div></div>
+<div class="row3"><div class="btn">–15 s</div><div class="btn">+15 s</div><div class="btn p">Weiter</div></div>
+<div class="alarm"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ff6a2b" stroke-width="2"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg><span><b>Alarm aufs iPhone</b><br><span class="m" style="font-size:13px">Für die Tasche: stellt den iOS-Timer über einen Kurzbefehl</span></span></div>
+<div class="card" style="font-size:13px"><span class="m">Gleich:</span> Beinpresse · Satz 3 · 102,5 kg × 10</div>
+<div class="m" style="font-size:13px;text-align:center;margin-top:auto">Bildschirm bleibt an, solange die Pause läuft</div>
+</div>
+</div></div>
+<figcaption><b>3 · Pausentimer</b>Startet nach jedem Haken. Liegt das Handy neben dir, reicht der App-Timer. Steckst du es ein, stellt ein Tipp den echten iOS-Timer, der auch gesperrt klingelt und vibriert.</figcaption></figure>
+
+<figure id="s4"><div class="phone"><div class="scr">
+<div class="sb"><span>9:41</span><span class="isl"></span><span>87 %</span></div>
+<div class="body">
+<div><span style="color:var(--acc)">‹ Verlauf</span><div class="ah"><h3>Beinpresse</h3><span class="m">Plan A</span></div></div>
+<div class="card chart"><svg viewBox="0 0 280 150" preserveAspectRatio="none" aria-label="Gewicht Beinpresse über die Zeit">
+<line x1="30" y1="20" x2="270" y2="20" stroke="#262a30"/><line x1="30" y1="65" x2="270" y2="65" stroke="#262a30"/><line x1="30" y1="110" x2="270" y2="110" stroke="#262a30"/>
+<text x="4" y="24" fill="#8a9097" font-size="12">125</text><text x="4" y="69" fill="#8a9097" font-size="12">110</text><text x="4" y="114" fill="#8a9097" font-size="12">95</text>
+<line x1="70" y1="20" x2="150" y2="95" stroke="#4a4f57" stroke-dasharray="3 4"/>
+<circle cx="70" cy="20" r="5" fill="#6b7078"/>
+<polyline points="150,95 200,95 250,87.5" fill="none" stroke="#ff6a2b" stroke-width="2.5"/>
+<circle cx="150" cy="95" r="5" fill="#ff6a2b"/><circle cx="200" cy="95" r="5" fill="#ff6a2b"/><circle cx="250" cy="87.5" r="5" fill="#111316" stroke="#ff6a2b" stroke-width="2.5"/>
+<text x="56" y="140" fill="#8a9097" font-size="12">Sep</text><text x="160" y="140" fill="#8a9097" font-size="12">Dez</text><text x="232" y="76" fill="#eef0f2" font-size="12">102,5</text>
+</svg></div>
+<div class="stats"><div class="card"><span class="lbl">Bestwert</span><b>125 × 12</b><span class="m" style="font-size:13px">19.9., Gainsfire</span></div><div class="card"><span class="lbl">Seit Planstart</span><b>+2,5 kg</b><span class="m" style="font-size:13px">ab 6.12.</span></div></div>
+<div class="card" style="padding:2px 12px">
+<div class="li"><span><b>Mi 16.12.</b></span><span>102,5 × 10 · 10 · …</span></div>
+<div class="li"><span><b>Fr 11.12.</b></span><span>100 × 12 · 12 · 12</span></div>
+<div class="li"><span><b>So 6.12.</b></span><span>100 × 12 · 11 · 10</span></div>
+<div class="li"><span class="m"><b>Sa 19.9.</b> GF</span><span class="m">125 × 10 · 10 · 12</span></div>
+</div>
+</div>
+</div></div>
+<figcaption><b>4 · Verlauf je Übung</b>Gewichtskurve mit allen Sätzen darunter. Alte Gainsfire-Trainings sind grau markiert, damit der Wiedereinstieg mit weniger Gewicht nicht als Rückschritt verwirrt.</figcaption></figure>
+
+<figure id="s5"><div class="phone"><div class="scr">
+<div class="sb"><span>9:41</span><span class="isl"></span><span>87 %</span></div>
+<div class="body">
+<div class="ah"><h3>Daten</h3></div>
+<div class="card" style="display:grid;gap:8px"><b>Plan einfügen</b><span class="m" style="font-size:13px">JSON vom Fitnesscoach</span><div class="row2"><div class="btn">Einfügen</div><div class="btn">Datei …</div></div></div>
+<div class="card" style="display:grid;gap:6px;border:1px solid #343840"><span class="lbl">Vorschau</span><b>Wiedereinstieg Dez 2026</b><span style="font-size:13px">2 Tage · 16 Übungen · ab 6.12.<br><span class="m">14 Übungen mit Gainsfire-Verlauf verknüpft</span></span><span style="font-size:13px">Bisherige Pläne ins Archiv? <b style="color:var(--acc)">Ja</b> · Nein</span><div class="btn p">Hinzufügen</div></div>
+<div class="card" style="display:grid;gap:8px"><b>Export für Fitnesscoach</b><div class="seg"><span class="on">4 Wochen</span><span>3 Monate</span><span>Alles</span></div><span class="m" style="font-size:13px">4 Trainings · 6.12.–14.12.</span><div class="row2"><div class="btn p">Teilen …</div><div class="btn">Kopieren</div></div></div>
+<div class="card" style="display:flex;justify-content:space-between;align-items:center"><span><b>Sicherung</b><br><span class="m" style="font-size:13px">zuletzt vor 9 Tagen</span></span><span class="chip">Sichern</span></div>
+</div>
+</div></div>
+<figcaption><b>5 · Import und Export</b>Plan aus der Zwischenablage oder als Datei, immer mit Vorschau vor dem Übernehmen. Der Export geht über das Teilen-Menü direkt an die Claude-App.</figcaption></figure>
+
+<figure id="s6"><div class="phone"><div class="scr">
+<div class="sb"><span>19:12</span><span class="isl"></span><span>74 %</span></div>
+<div class="body">
+<div class="done"><svg width="32" height="32" viewBox="0 0 16 16" fill="none" stroke="#06210f" stroke-width="2.4"><path d="M3 8.5l3.2 3L13 4.5"/></svg></div>
+<div style="text-align:center"><div class="big" style="font-size:28px">Plan A geschafft</div><span class="m">Mi 16.12. · 18:10–19:02</span></div>
+<div class="row3" style="text-align:center"><div class="card"><b style="font-size:20px">52</b><br><span class="m" style="font-size:13px">Minuten</span></div><div class="card"><b style="font-size:20px">22</b><br><span class="m" style="font-size:13px">Sätze</span></div><div class="card"><b style="font-size:20px">2</b><br><span class="m" style="font-size:13px">gesteigert</span></div></div>
+<div class="card" style="padding:2px 12px;font-size:13px">
+<div class="li"><span>Beinpresse</span><span>100 → 102,5 kg</span></div>
+<div class="li"><span>Latzug</span><span>45 → 47,5 kg</span></div>
+<div class="li"><span class="m">„am Limit“</span><span class="m">3 Sätze</span></div>
+</div>
+<span class="lbl">Notiz zum Training</span>
+<div class="ta">Schulter rechts beim Seitheben leicht gezwickt</div>
+<div class="btn p" style="margin-top:auto">Für Fitnesscoach teilen</div>
+<div class="btn g">Fertig</div>
+</div>
+</div></div>
+<figcaption><b>6 · Abschluss</b>Kurze Bilanz mit Steigerungen und Notiz. Wer will, teilt das Training sofort an den Fitnesscoach, sonst später gesammelt über Daten.</figcaption></figure>
+
+</div>
+<div class="nav"><button type="button" id="prev">Zurück</button><button type="button" id="next">Weiter</button></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap cols">
+<div>
+<h2>Pausenalarm bei gesperrtem iPhone</h2>
+<p class="lead" style="margin-bottom:16px">iOS hält Web-Apps an, sobald der Bildschirm aus ist. Mitteilungen auf dem Gerät planen geht nicht, Vibrieren auch nicht. Der Timer rechnet deshalb immer ab der Uhrzeit des Satzendes und stimmt nach dem Entsperren sofort wieder.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Option</th><th>Klingelt gesperrt?</th><th>Aufwand</th><th>Haken</th></tr></thead>
+<tbody>
+<tr><td data-l="Option">A · App-Timer, Bildschirm bleibt an</td><td data-l="Gesperrt"><span class="no">nein</span></td><td data-l="Aufwand">gering</td><td data-l="Haken">Nur bei offener App, kein Vibrieren. Wake Lock in Home-Bildschirm-Apps ab iOS 18.4</td></tr>
+<tr><td data-l="Option">B · Kurzbefehl stellt iOS-Timer</td><td data-l="Gesperrt"><span class="yes">ja</span>, mit Vibration</td><td data-l="Aufwand">einmal einrichten</td><td data-l="Haken">Kurzer App-Wechsel pro Pause, ±15 s wirkt nicht mehr auf den iOS-Timer</td></tr>
+<tr><td data-l="Option">C · Web Push über Mini-Server</td><td data-l="Gesperrt"><span class="yes">ja</span>, als Mitteilung</td><td data-l="Aufwand">hoch</td><td data-l="Haken">Braucht Netz im Studio und einen eigenen kleinen Server (z. B. Cloudflare, kostenlos)</td></tr>
+<tr><td data-l="Option">D · Audio-Trick „Stille + Gong“</td><td data-l="Gesperrt"><span class="mid">wackelig</span></td><td data-l="Aufwand">mittel</td><td data-l="Haken">Unterbricht deine Musik, bricht gern nach iOS-Updates</td></tr>
+</tbody></table></div>
+<div class="rec"><b>Empfehlung für Version 1: A + B.</b> Handy neben dir: App-Timer bei angelassenem Bildschirm. Handy in der Tasche: ein Tipp auf „Alarm aufs iPhone“. C kommt nur, wenn B im Alltag nervt.</div>
+</div>
+<div>
+<h2>So fließen die Daten</h2>
+<div class="flow">
+<div><b>1 · Plan rein</b>Der Fitnesscoach gibt den Plan als JSON-Codeblock aus. Kopieren, in der App „Einfügen“, Vorschau prüfen, übernehmen.</div>
+<div><b>2 · Trainieren</b>Alles bleibt auf dem iPhone, auch offline. Jeder Haken wird sofort gespeichert.</div>
+<div><b>3 · Daten raus</b>„Teilen …“ schickt den Export an die Claude-App, und der Fitnesscoach wertet aus und schreibt den nächsten Plan.</div>
+<div><b>Einmalig · Gainsfire</b>Die PDFs gehen an den Fitnesscoach, der sie ins App-Format umwandelt. Danach importierst du die Datei.</div>
+</div>
+<p class="files">Hosting: GitHub Pages, kostenlos mit HTTPS. Konzept, Formatbeschreibung und Beispiel-JSON liegen in <code>C:\Users\anari\Documents\TrainingsApp</code>.</p>
+</div>
+</div></section>
+
+<script>
+{
+  const wall = document.getElementById('wall');
+  const figs = Array.from(wall.querySelectorAll('figure'));
+  const cur = () => {
+    const x = wall.scrollLeft + wall.clientWidth / 2;
+    let best = 0, d = Infinity;
+    figs.forEach((f, i) => { const c = f.offsetLeft + f.offsetWidth / 2; const dd = Math.abs(c - x); if (dd < d) { d = dd; best = i; } });
+    return best;
+  };
+  const go = (i) => { const f = figs[Math.max(0, Math.min(figs.length - 1, i))]; f.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); };
+  document.getElementById('prev').addEventListener('click', () => go(cur() - 1));
+  document.getElementById('next').addEventListener('click', () => go(cur() + 1));
+  wall.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') go(cur() - 1); if (e.key === 'ArrowRight') go(cur() + 1); });
+  wall.tabIndex = 0;
+}
+</script>
+</body>
+</html>

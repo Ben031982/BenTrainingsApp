@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:16px;background:#fff;color:#111}
+.ok{color:#1a7f37}.fail{color:#c0392b;font-weight:600}
+#sum{font-size:20px;font-weight:700;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div id="sum">Tests laufen …</div>
+<ol id="out"></ol>
+<script type="module">
+import * as M from './js/model.js';
+
+const out = document.getElementById('out');
+let pass = 0, fail = 0;
+const log = (ok, name, info = '') => {
+  const li = document.createElement('li');
+  li.className = ok ? 'ok' : 'fail';
+  li.textContent = `${ok ? 'OK' : 'FEHLER'} · ${name}${info ? ' · ' + info : ''}`;
+  out.append(li);
+  ok ? pass++ : fail++;
+};
+const eq = (name, a, b) => {
+  const ok = JSON.stringify(a) === JSON.stringify(b);
+  log(ok, name, ok ? '' : `erwartet ${JSON.stringify(b)}, erhalten ${JSON.stringify(a)}`);
+};
+const yes = (name, v, info) => log(!!v, name, v ? '' : info || '');
+
+const load = (p) => fetch(p).then((r) => r.json());
+const fresh = () => ({ exercises: {}, plans: {}, sessions: {}, meta: {} });
+
+try {
+  const example = await load('beispiele/plan-wiedereinstieg-2026-12.json');
+  const gf = await load('beispiele/gainsfire-import-beispiel.json');
+  const w12 = await load('plaene/plan-2026-12-wiedereinstieg-w1-2.json');
+
+  // validation
+  for (const [n, f] of [['Beispielplan', example], ['Gainsfire-Beispiel', gf], ['Fitnesscoach Woche 1-2', w12]]) {
+    const v = M.validateFile(f);
+    yes(`${n} ist gültig`, v.ok, v.errors.join(' | '));
+  }
+  const broken = structuredClone(w12);
+  broken.plans[0].days[0].exercises[0].exerciseId = 'gibt-es-nicht';
+  broken.plans[0].days[1].exercises[0].weightKg = '12,5';
+  const vb = M.validateFile(broken);
+  yes('Fehlende Übung wird erkannt', !vb.ok && vb.errors.some((e) => e.includes('gibt-es-nicht')), vb.errors.join(' | '));
+  yes('Gewicht als Text wird erkannt', vb.errors.some((e) => e.includes('weightKg')), vb.errors.join(' | '));
+  const vk = M.validateFile({ format: 'trainingsapp', version: 1, plans: w12.plans }, new Set(w12.exercises.map((e) => e.id)));
+  yes('Bekannte Übungen aus der App zählen als Katalog', vk.ok, vk.errors.join(' | '));
+  yes('Falsches Format wird erkannt', !M.validateFile({ format: 'x', version: 1, plans: [] }).ok);
+
+  // parsing
+  const p1 = M.parseText('Hier dein Plan:\n```json\n{"a":1}\n```\nViel Spaß');
+  eq('JSON aus Codeblock mit Text drumherum', p1.value, { a: 1 });
+  yes('Kaputtes JSON gibt Fehlermeldung', !M.parseText('{"a":').ok);
+  eq('Komma-Zahl wird gelesen', M.parseNum('12,5'), 12.5);
+  yes('Unsinn ist keine Zahl', Number.isNaN(M.parseNum('12kg')));
+
+  // import
+  const st = fresh();
+  const prev1 = M.planImport(st, M.validateFile(gf).data);
+  eq('Gainsfire-Import: 2 neue Trainings', prev1.seAdded.length, 2);
+  M.applyImport(st, M.validateFile(gf).data);
+  const prev2 = M.planImport(st, M.validateFile(w12).data);
+  eq('Plan-Import: 1 neuer Plan', prev2.plAdded.length, 1);
+  eq('Plan-Import: 14 Übungen mit Gainsfire-Verlauf verknüpft', prev2.withHistory, 14);
+  M.applyImport(st, M.validateFile(w12).data);
+  eq('Doppelter Gainsfire-Import wird übersprungen', M.planImport(st, M.validateFile(gf).data).seDupes, 2);
+  M.applyImport(st, M.validateFile(example).data, { archiveOthers: true });
+  eq('Bisheriger Plan wird archiviert', st.plans['plan-2026-12-wiedereinstieg-w1-2'].status, 'archived');
+  eq('Neuer Plan ist aktiv', st.plans['plan-2026-12-wiedereinstieg'].status, 'active');
+
+  // suggestion, prefill, progression
+  const s2 = fresh();
+  M.applyImport(s2, M.validateFile(gf).data);
+  M.applyImport(s2, M.validateFile(w12).data);
+  const plan = s2.plans['plan-2026-12-wiedereinstieg-w1-2'];
+  eq('Ohne Training ist Plan A der Vorschlag', M.suggestedDayId(plan, M.sortedSessions(s2)), 'A');
+  const dayA = plan.days[0];
+  const bp = dayA.exercises[1]; // beinpresse
+  const target = { sets: bp.sets, repsMin: bp.repsMin, repsMax: bp.repsMax, weightKg: bp.weightKg };
+  const histGF = M.exerciseHistory(M.sortedSessions(s2), 'beinpresse');
+  eq('Gainsfire-Verlauf vor Planstart wird nicht vorausgefüllt', M.prefillSets(target, plan, histGF), [{ weightKg: 100, reps: 8 }, { weightKg: 100, reps: 8 }]);
+  eq('Kein Steigerungshinweis ohne Training seit Planstart', M.progressionHint(target, plan, histGF), null);
+
+  const active = {
+    id: 's-2026-12-06-1800', planId: plan.id, dayId: 'A', dayName: 'Plan A', startedAt: '2026-12-06T18:00:00+01:00', note: '',
+    exercises: dayA.exercises.map((x) => ({
+      exerciseId: x.exerciseId, name: s2.exercises[x.exerciseId].name,
+      target: { sets: x.sets, repsMin: x.repsMin, repsMax: x.repsMax, weightKg: x.weightKg },
+      rows: Array.from({ length: x.sets }, () => ({ weightKg: x.weightKg, reps: x.repsMax, done: true, effort: 'ok', at: '2026-12-06T18:05:00+01:00' })),
+      note: '',
+    })),
+  };
+  active.exercises[2].rows[1].done = false; // latzug: only one set done
+  active.exercises[3].rows = active.exercises[3].rows.map((r) => ({ ...r, done: false }));
+  active.exercises[3].skipped = true;
+  const sess = M.finishSession(active, '2026-12-06T18:52:00+01:00');
+  eq('Nur erledigte Sätze werden gespeichert', sess.exercises.find((x) => x.exerciseId === 'latzug').sets.length, 1);
+  eq('Übersprungene Übung ist markiert', sess.exercises.find((x) => x.exerciseId === 'beinbeugen-sitzend').skipped, true);
+  s2.sessions[sess.id] = sess;
+  eq('Nach Plan A ist Plan B der Vorschlag', M.suggestedDayId(plan, M.sortedSessions(s2)), 'B');
+  const histNow = M.exerciseHistory(M.sortedSessions(s2), 'beinpresse');
+  eq('Seit Planstart werden die letzten Werte vorausgefüllt', M.prefillSets(target, plan, histNow), [{ weightKg: 100, reps: 12 }, { weightKg: 100, reps: 12 }]);
+  eq('Oberes Ende erreicht: +2,5 kg vorgeschlagen', M.progressionHint(target, plan, histNow), { fromKg: 100, toKg: 102.5, reps: 8, repsMax: 12 });
+  const histLat = M.exerciseHistory(M.sortedSessions(s2), 'latzug');
+  const latEx = dayA.exercises[2];
+  eq('Zu wenige Sätze: kein Hinweis', M.progressionHint({ sets: latEx.sets, repsMin: 8, repsMax: 12, weightKg: 45 }, plan, histLat), null);
+
+  // a new package with the same day names continues the rotation
+  const s3 = structuredClone(s2);
+  M.applyImport(s3, M.validateFile(example).data, { archiveOthers: true });
+  eq('Neues Paket setzt den Wechsel fort (B)', M.suggestedDayId(s3.plans['plan-2026-12-wiedereinstieg'], M.sortedSessions(s3)), 'B');
+
+  // summary and export
+  const sum = M.sessionSummary(sess, M.sortedSessions(s2));
+  eq('Zusammenfassung: Dauer 52 min', sum.minutes, 52);
+  yes('Zusammenfassung: Steigerung gegenüber Gainsfire nicht als Steigerung gezählt', !sum.increases.some((i) => i.name === 'Beinpresse'));
+  const exp = M.buildExport(s2, { from: '2026-11-08' });
+  const ve = M.validateFile(exp);
+  yes('Export ist wieder gültig importierbar', ve.ok, ve.errors.join(' | '));
+  eq('Export enthält nur Trainings im Zeitraum', exp.sessions.map((s) => s.id), [sess.id]);
+  eq('Export-Zeitraum', exp.range, { from: '2026-11-08', to: '2026-12-06' });
+  const full = M.buildExport(s3, { full: true });
+  eq('Sicherung enthält alle Pläne', full.plans.length, 2);
+  eq('Sicherung enthält alle Trainings', full.sessions.length, 3);
+  const restored = fresh();
+  M.applyImport(restored, M.validateFile(full).data);
+  eq('Wiederherstellung behält Archiv-Status', restored.plans['plan-2026-12-wiedereinstieg-w1-2'].status, 'archived');
+
+  yes('localISO hat Zeitzone', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(M.localISO()));
+  eq('Session-ID ohne Kollision', M.newSessionId({ sessions: { 's-2026-12-06-1800': {} } }, new Date(2026, 11, 6, 18, 0)), 's-2026-12-06-1800-2');
+} catch (e) {
+  log(false, 'Ausnahme', e.stack || String(e));
+}
+document.getElementById('sum').textContent = `${pass} bestanden, ${fail} fehlgeschlagen`;
+document.getElementById('sum').className = fail ? 'fail' : 'ok';
+window.testResult = { pass, fail };
+</script>
+</body>
+</html>

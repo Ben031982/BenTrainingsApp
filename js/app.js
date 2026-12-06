@@ -1,0 +1,1000 @@
+// User interface: views are rendered as HTML strings, events are handled by delegation (data-act).
+import * as M from './model.js';
+import * as DB from './db.js';
+import { unlockAudio, beep, keepAwake, shortcutUrl, wakeLockSupported } from './timer.js';
+import { log, initLog, getLog, clearLog, logText, isStandalone, APP_VERSION } from './log.js';
+
+const S = {
+  exercises: {}, plans: {}, sessions: {}, meta: {},
+  active: null,          // training in progress
+  view: 'plans', sub: null,
+  histTab: 'ex', open: {}, exportRange: '4w',
+  pasteText: '', importDraft: null, showLog: false, persisted: null,
+  modal: null, toast: null,
+};
+const $app = document.getElementById('app');
+
+// ---------- formatting ----------
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const kg = (n) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const MON = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];
+function dparts(s) {
+  const [y, m, d] = String(s).slice(0, 10).split('-').map(Number);
+  return { y, m, d, wd: new Date(y, m - 1, d).getDay() };
+}
+const fmtDay = (s) => { const p = dparts(s); return `${WD[p.wd]} ${p.d}.${p.m}.`; };
+const fmtDayLong = (s) => { const p = dparts(s); return `${WD[p.wd]}, ${p.d}. ${MON[p.m - 1]}`; };
+const fmtShort = (s) => { const p = dparts(s); return `${p.d}.${p.m}.`; };
+const fmtTime = (iso) => String(iso).slice(11, 16);
+const fmtDur = (sec) => {
+  const t = Math.max(0, Math.round(sec));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+};
+function daysAgo(dateStr) {
+  const u = (s) => { const p = dparts(s); return Date.UTC(p.y, p.m - 1, p.d); };
+  return Math.round((u(M.localDate()) - u(dateStr)) / 86400000);
+}
+const relDay = (n) => (n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const exName = (id) => S.exercises[id]?.name || id;
+const perHand = (id) => S.exercises[id]?.load === 'perHand';
+function targetText(t, exerciseId) {
+  const reps = t.repsMin === t.repsMax ? t.repsMin : `${t.repsMin}–${t.repsMax}`;
+  return `${t.sets} × ${reps} · ${kg(t.weightKg)} kg${perHand(exerciseId) ? ' je Hand' : ''}`;
+}
+function setsText(sets) {
+  if (!sets.length) return '–';
+  const w = sets[0].weightKg;
+  if (sets.every((s) => s.weightKg === w)) return `${kg(w)} × ${sets.map((s) => s.reps).join(' · ')}`;
+  return sets.map((s) => `${kg(s.weightKg)}×${s.reps}`).join(' · ');
+}
+const slug = (s) => String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const I = {
+  plans: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 8h6M7 12h6"/></svg>',
+  history: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16l5-6 4 3 5-8"/></svg>',
+  data: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg>',
+  more: '<svg width="22" height="22" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="15.5" cy="10" r="1.8"/></svg>',
+  check: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
+  bell: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg>',
+};
+
+// ---------- settings and persistence ----------
+
+const settings = () => ({ sound: true, awake: true, shortcut: 'Satzpause', ...(S.meta.settings || {}) });
+const stepFor = (id) => S.meta.steps?.[id] ?? S.exercises[id]?.stepKg ?? M.DEFAULT_STEP;
+
+async function setMeta(key, value) {
+  S.meta[key] = value;
+  try { await DB.setMeta(key, value); } catch (e) { log('error', `Einstellung „${key}“ nicht gespeichert`, { msg: e.message }); }
+}
+
+async function saveActive() {
+  try { await DB.setMeta('active', S.active || null); } catch (e) {
+    log('error', 'Laufendes Training konnte nicht gespeichert werden', { msg: e.message });
+    toast('Speichern fehlgeschlagen!');
+  }
+}
+let saveSoonTimer = null;
+const saveActiveSoon = () => { clearTimeout(saveSoonTimer); saveSoonTimer = setTimeout(saveActive, 400); };
+
+async function putRecords(groups, what) {
+  try {
+    await DB.putRecords(groups);
+    return true;
+  } catch (e) {
+    log('error', `${what}: Speichern fehlgeschlagen`, { msg: e.message });
+    toast('Speichern fehlgeschlagen');
+    return false;
+  }
+}
+
+const awake = () => { if (settings().awake) keepAwake(true); };
+
+function persistStorage() {
+  navigator.storage?.persist?.().then((ok) => { S.persisted = ok; log('info', 'Dauerhafter Speicher angefragt', { ok }); }).catch(() => {});
+}
+
+// ---------- share, copy ----------
+
+async function shareJson(obj, filename) {
+  const text = JSON.stringify(obj, null, 2);
+  const file = new File([text], filename, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: filename });
+      return 'shared';
+    } catch (e) {
+      if (e.name === 'AbortError') return 'aborted';
+      log('warn', 'Teilen fehlgeschlagen, lade herunter', { msg: e.message });
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  return 'downloaded';
+}
+
+async function copyText(text, msg = 'Kopiert') {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) { toast('Kopieren hat nicht geklappt'); return false; }
+  }
+  toast(msg);
+  return true;
+}
+
+// ---------- modal, toast ----------
+
+function modal(m) { S.modal = m; render(); }
+let toastTimer = null;
+function toast(t) {
+  S.toast = t;
+  const old = $app.querySelector('.toast');
+  if (old) old.textContent = t;
+  else $app.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${esc(t)}</div>`);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { S.toast = null; $app.querySelector('.toast')?.remove(); }, 2800);
+}
+
+function renderModal() {
+  if (!S.modal) return '';
+  const m = S.modal;
+  return `<div class="mdim"></div><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(m.title)}">
+    <h3>${esc(m.title)}</h3>${m.text ? `<p>${esc(m.text)}</p>` : ''}
+    <div class="mbtns">${m.buttons.map((b, i) => `<button class="btn ${b.style || ''}" data-act="mbtn" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>
+  </div>`;
+}
+
+// ---------- views: plans ----------
+
+function backupReminder() {
+  const appSessions = Object.values(S.sessions).filter((s) => s.source === 'app');
+  if (!appSessions.length) return '';
+  const last = S.meta.lastBackupAt;
+  const newer = appSessions.filter((s) => !last || M.ms(s.startedAt) > M.ms(last)).length;
+  if (last && newer < 4 && daysAgo(M.dateOf(last)) < 14) return '';
+  return `<p class="m small reminder">Letzte Sicherung: ${last ? relDay(daysAgo(M.dateOf(last))) : 'noch nie'} · <button class="linklike acc" data-act="backup">Jetzt sichern</button></p>`;
+}
+
+function renderPlans() {
+  const sess = M.sortedSessions(S);
+  const plans = Object.values(S.plans).filter((p) => p.status !== 'archived')
+    .sort((a, b) => b.startDate.localeCompare(a.startDate) || a.name.localeCompare(b.name));
+  const archived = Object.values(S.plans).filter((p) => p.status === 'archived').length;
+  let h = `<header class="ah"><h1>Pläne</h1><span class="m">${esc(fmtDayLong(M.localDate()))}</span></header>`;
+  if (S.active) {
+    h += `<div class="card banner"><div><b>Training läuft</b><br><span class="m small">${esc(S.active.dayName)} · seit ${fmtTime(S.active.startedAt)} Uhr</span></div><button class="btn p" data-act="resume">Fortsetzen</button></div>`;
+  }
+  if (!plans.length) {
+    h += `<div class="card empty"><b>Noch kein Plan</b><p class="m">Lass dir vom Fitnesscoach einen Plan im App-Format geben und füge ihn unter „Daten“ ein.</p><button class="btn p" data-act="go" data-v="data">Plan einfügen</button></div>`;
+  }
+  for (const p of plans) {
+    const sug = M.suggestedDayId(p, sess);
+    h += `<section class="group"><div class="glabel">${esc(p.name)} · seit ${fmtShort(p.startDate)}</div>`;
+    if (p.note) h += `<p class="pnote">${esc(p.note)}</p>`;
+    for (const d of p.days) {
+      const last = M.lastDaySession(p, d, sess);
+      const isSug = d.id === sug;
+      const key = `${p.id}/${d.id}`;
+      const open = S.open[key];
+      const nSets = d.exercises.reduce((a, x) => a + x.sets, 0);
+      const side = isSug ? '<span class="chip acc">Vorschlag</span>' : last ? `<span class="m small">${relDay(daysAgo(M.dateOf(last.startedAt)))}</span>` : '';
+      h += `<article class="card pick ${isSug ? 'on' : ''}">
+        <div class="ah"><b class="pn">${esc(d.name)}</b>${side}</div>
+        <span class="m small">${plural(d.exercises.length, 'Übung', 'Übungen')} · ${nSets} Sätze · ${last ? `zuletzt ${fmtDay(last.startedAt)}` : 'noch nicht trainiert'}</span>
+        ${open
+          ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>
+             <button class="linklike small" data-act="toggle" data-k="${esc(key)}">Weniger anzeigen</button>`
+          : `<button class="ex" data-act="toggle" data-k="${esc(key)}" aria-label="Übungen anzeigen">${esc(d.exercises.map((x) => exName(x.exerciseId)).join(', '))}</button>`}
+        <button class="btn ${isSug ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>
+      </article>`;
+    }
+    h += '</section>';
+  }
+  if (archived) h += `<button class="card linkrow" data-act="go" data-v="more"><span><b>Archiv</b> <span class="m">· ${plural(archived, 'älteres Paket', 'ältere Pakete')}</span></span><span class="m">›</span></button>`;
+  h += backupReminder();
+  return h;
+}
+
+// ---------- views: training ----------
+
+const exDone = (x) => x.rows.length > 0 && x.rows.every((r) => r.done);
+const curEx = () => S.active.exercises[S.active.cur];
+const curRow = () => { const x = curEx(); return x.rows[x.sel]; };
+
+function stepper(kind, value, unit, mode) {
+  return `<div class="step">
+    <button data-act="dec" data-k="${kind}" aria-label="${unit} weniger">–</button>
+    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind === 'w' ? esc(kg(value)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
+    <button data-act="inc" data-k="${kind}" aria-label="${unit} mehr">+</button>
+  </div>`;
+}
+
+function effortRow(i, r) {
+  return `<div class="effort"><span class="m small">Wie war Satz ${i + 1}?</span>${M.EFFORTS.map((e) => `<button class="chip ${r.effort === e ? 'on' : ''}" data-act="effort" data-i="${i}" data-e="${e}">${M.EFFORT_LABEL[e]}</button>`).join('')}</div>`;
+}
+
+function renderTraining() {
+  const a = S.active;
+  const x = curEx();
+  const n = a.exercises.length;
+  const last = M.exerciseHistory(M.sortedSessions(S), x.exerciseId)[0];
+  const done = x.rows.filter((r) => r.done).length;
+  const complete = exDone(x);
+  let h = `<header class="ah top"><span><b>${esc(a.dayName)}</b> <span class="m">· <span data-elapsed>${fmtDur((Date.now() - M.ms(a.startedAt)) / 1000)}</span></span></span>
+    <button class="linklike acc strong" data-act="end">Beenden</button></header>`;
+  h += `<div class="prog">${a.exercises.map((e, i) => `<button aria-label="${esc(e.name)}" data-act="jump" data-i="${i}" class="${i === a.cur ? 'a' : exDone(e) ? 'd' : e.skipped ? 's' : ''}"></button>`).join('')}</div>`;
+  h += `<div class="extitle"><div class="ah"><h2>${esc(x.name)}</h2><span class="m">${a.cur + 1} / ${n}</span></div>
+    <div class="m">Ziel ${esc(targetText(x.target, x.exerciseId))}</div>
+    ${x.planNote ? `<div class="pnote">${esc(x.planNote)}</div>` : ''}
+    <div class="small last">${last
+      ? `<span class="m">Letztes Mal ${fmtDay(last.session.startedAt)}${last.session.source === 'gainsfire' ? ' (Gainsfire)' : ''}:</span> ${esc(setsText(last.entry.sets))}`
+      : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>`;
+  if (x.hint && !x.hintTaken && done === 0 && !x.skipped) {
+    h += `<div class="hint"><span class="small"><b>Ziel erreicht:</b> letztes Mal alle Sätze mit ${x.hint.repsMax} Wdh.<br>Heute ${kg(x.hint.toKg)} kg?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
+  } else if (x.hintTaken) {
+    h += `<div class="small m">Steigerung übernommen: ${kg(x.hint.fromKg)} → ${kg(x.hint.toKg)} kg${done === 0 ? ' · <button class="linklike" data-act="unhint">rückgängig</button>' : ''}</div>`;
+  }
+  if (x.skipped) h += `<div class="card small">Übung übersprungen. <button class="linklike acc" data-act="skip">Wieder aufnehmen</button></div>`;
+  h += '<div class="sets">';
+  x.rows.forEach((r, i) => {
+    if (i === x.sel && !x.skipped) {
+      h += `<div class="act">
+        <div class="row2">${stepper('w', r.weightKg, 'kg', 'decimal')}${stepper('r', r.reps, 'Wdh.', 'numeric')}</div>
+        <div class="actfoot"><button class="chip" data-act="step">Schritt ${kg(stepFor(x.exerciseId))} kg</button>
+          ${i >= x.target.sets && !r.done ? '<button class="linklike small" data-act="delset">Satz entfernen</button>' : `<span class="m small">Satz ${i + 1} von ${x.rows.length}</span>`}</div>
+        <button class="bigck" data-act="check">${I.check}${r.done ? 'Änderung speichern' : `Satz ${i + 1} erledigt`}</button>
+      </div>`;
+    } else {
+      h += `<button class="set ${r.done ? 'd' : 'w'}" data-act="sel" data-i="${i}"><span class="n">${i + 1}</span>
+        <span><b>${kg(r.weightKg)} kg × ${r.reps}</b>${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : ''}</span>
+        <span class="ck">${r.done ? I.check : ''}</span></button>`;
+    }
+    if (i === x.lastDone && r.done && i !== x.sel) h += effortRow(i, r);
+  });
+  h += '</div>';
+  if (complete) h += '<div class="small ok center">Alle Sätze erledigt</div>';
+  h += `<div class="row3 tools"><button data-act="addset">+ Satz</button><button data-act="skip">${x.skipped ? 'Aufnehmen' : 'Überspringen'}</button><button data-act="note">Notiz</button></div>`;
+  if (x.showNote || x.note) h += `<textarea class="ta" data-bind="exnote" placeholder="Notiz zu ${esc(x.name)}" aria-label="Notiz zur Übung">${esc(x.note)}</textarea>`;
+  const next = a.exercises[a.cur + 1];
+  const allDone = a.exercises.every((e) => exDone(e) || e.skipped);
+  h += `<div class="navrow"><button class="btn" data-act="prev" ${a.cur === 0 ? 'disabled' : ''}>‹ Zurück</button>${next
+    ? `<button class="btn ${complete || x.skipped ? 'p' : ''}" data-act="next">Weiter ›</button>`
+    : `<button class="btn ${allDone ? 'p' : ''}" data-act="end">Abschließen</button>`}</div>`;
+  if (next) h += `<div class="m small">Danach: ${esc(next.name)} · ${esc(targetText(next.target, next.exerciseId))}</div>`;
+  return h;
+}
+
+function nextSetText() {
+  const a = S.active;
+  const x = curEx();
+  const r = x.rows[x.sel];
+  if (r && !r.done) return `${x.name} · Satz ${x.sel + 1} · ${kg(r.weightKg)} kg × ${r.reps}`;
+  const nx = a.exercises.slice(a.cur + 1).find((e) => !e.skipped && !exDone(e));
+  if (nx) { const i = nx.rows.findIndex((q) => !q.done); return `${nx.name} · Satz ${i + 1} · ${kg(nx.rows[i].weightKg)} kg × ${nx.rows[i].reps}`; }
+  return 'Training abschließen';
+}
+
+const CIRC = 2 * Math.PI * 80;
+function renderRest() {
+  const r = S.active?.rest;
+  if (!r || S.view !== 'training') return '';
+  const rem = (r.endAt - Date.now()) / 1000;
+  const over = rem <= 0;
+  return `<div class="dim" data-act="restclose"></div>
+  <div class="sheet ${over ? 'over' : ''}" role="dialog" aria-label="Satzpause">
+    <div class="grab"></div>
+    <div class="m center" data-rest-label>${over ? 'Pause vorbei' : 'Pause'}</div>
+    <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="10"/>
+      <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${CIRC * (1 - Math.max(0, rem) / r.total)}" transform="rotate(-90 90 90)"/></svg>
+      <div><b data-rest-time>${over ? '+' + fmtDur(-rem) : fmtDur(rem)}</b><span class="m">von ${fmtDur(r.total)}</span></div></div>
+    <div class="row3"><button class="btn" data-act="restadd" data-s="-15">–15 s</button><button class="btn" data-act="restadd" data-s="15">+15 s</button><button class="btn p" data-act="restclose">Weiter</button></div>
+    <button class="alarm" data-act="alarm">${I.bell}<span><b>Alarm aufs iPhone</b><br><span class="m small">Für die Tasche: stellt den iOS-Timer über den Kurzbefehl „${esc(settings().shortcut)}“</span></span></button>
+    <div class="card small"><span class="m">Gleich:</span> ${esc(nextSetText())}</div>
+    ${wakeLockSupported() && settings().awake ? '<div class="m small center">Bildschirm bleibt an</div>' : ''}
+  </div>`;
+}
+
+function startTraining(planId, dayId) {
+  unlockAudio();
+  const plan = S.plans[planId];
+  const day = plan.days.find((d) => d.id === dayId);
+  const sess = M.sortedSessions(S);
+  const now = new Date();
+  S.active = {
+    id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null,
+    exercises: day.exercises.map((x) => {
+      const target = { sets: x.sets, repsMin: x.repsMin, repsMax: x.repsMax, weightKg: x.weightKg };
+      const hist = M.exerciseHistory(sess, x.exerciseId);
+      const rows = M.prefillSets(target, plan, hist).map((r) => ({ ...r, done: false }));
+      return {
+        exerciseId: x.exerciseId, name: exName(x.exerciseId), target,
+        restSec: x.restSec || plan.defaultRestSec, planNote: x.note || '',
+        hint: M.progressionHint(target, plan, hist, stepFor(x.exerciseId)), hintTaken: false,
+        orig: rows.map((r) => ({ weightKg: r.weightKg, reps: r.reps })),
+        rows, sel: 0, lastDone: null, skipped: false, note: '', showNote: false,
+      };
+    }),
+  };
+  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name });
+  S.view = 'training';
+  saveActive();
+  awake();
+  render();
+  window.scrollTo(0, 0);
+}
+
+function discardActive() {
+  log('info', 'Training verworfen', { id: S.active?.id });
+  S.active = null;
+  DB.setMeta('active', null).catch((e) => log('error', 'Verwerfen nicht gespeichert', { msg: e.message }));
+  keepAwake(false);
+}
+
+async function finishTraining() {
+  const sess = M.finishSession(S.active);
+  S.sessions[sess.id] = sess;
+  if (!(await putRecords({ sessions: [sess] }, 'Training abschließen'))) {
+    delete S.sessions[sess.id];
+    render();
+    return;
+  }
+  log('info', 'Training abgeschlossen', { id: sess.id, sets: sess.exercises.reduce((a, x) => a + x.sets.length, 0) });
+  S.active = null;
+  await saveActive();
+  keepAwake(false);
+  S.view = 'finish';
+  S.sub = sess.id;
+  render();
+  window.scrollTo(0, 0);
+}
+
+// ---------- views: finish ----------
+
+function renderFinish() {
+  const s = S.sessions[S.sub];
+  if (!s) { S.view = 'plans'; return renderPlans(); }
+  const sum = M.sessionSummary(s, M.sortedSessions(S));
+  let h = `<div class="donebig">${I.check}</div>
+    <div class="center"><h1 class="h1s">${esc(s.dayName)} geschafft</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}–${fmtTime(s.endedAt)}</span></div>
+    <div class="row3 stats3"><div class="card"><b>${sum.minutes}</b><span class="m small">Minuten</span></div><div class="card"><b>${sum.sets}</b><span class="m small">Sätze</span></div><div class="card"><b>${sum.increases.length}</b><span class="m small">gesteigert</span></div></div>`;
+  const rows = sum.increases.map((i) => `<div class="li"><span>${esc(i.name)}</span><span>${kg(i.from)} → ${kg(i.to)} kg</span></div>`);
+  if (sum.hard) rows.push(`<div class="li"><span class="m">„am Limit“</span><span class="m">${plural(sum.hard, 'Satz', 'Sätze')}</span></div>`);
+  if (sum.skipped.length) rows.push(`<div class="li"><span class="m">Übersprungen</span><span class="m">${esc(sum.skipped.join(', '))}</span></div>`);
+  if (rows.length) h += `<div class="card list">${rows.join('')}</div>`;
+  h += `<label class="lbl" for="snote">Notiz zum Training</label>
+    <textarea id="snote" class="ta" data-bind="snote" placeholder="z. B. Schulter gezwickt, wenig geschlafen">${esc(s.note || '')}</textarea>
+    <button class="btn p" data-act="sharesession" data-id="${esc(s.id)}">Für Fitnesscoach teilen</button>
+    <button class="btn g" data-act="go" data-v="plans">Fertig</button>`;
+  return h;
+}
+
+// ---------- views: history ----------
+
+function renderHistory() {
+  const sess = M.sortedSessions(S);
+  let h = `<header class="ah"><h1>Verlauf</h1></header>
+    <div class="seg"><button class="${S.histTab === 'ex' ? 'on' : ''}" data-act="histtab" data-t="ex">Übungen</button><button class="${S.histTab === 'sess' ? 'on' : ''}" data-act="histtab" data-t="sess">Trainings</button></div>`;
+  if (!sess.length) return h + '<div class="card empty"><b>Noch keine Trainings</b><p class="m">Nach dem ersten Training siehst du hier deinen Verlauf. Alte Gainsfire-Trainings kannst du unter „Daten“ importieren.</p></div>';
+  if (S.histTab === 'ex') {
+    const rows = Object.values(S.exercises).map((e) => ({ e, h: M.exerciseHistory(sess, e.id) })).filter((r) => r.h.length)
+      .sort((a, b) => M.ms(b.h[0].session.startedAt) - M.ms(a.h[0].session.startedAt));
+    h += `<div class="card list">${rows.map(({ e, h: hh }) => `<button class="li tap" data-act="exdetail" data-id="${esc(e.id)}">
+      <span><b>${esc(e.name)}</b><br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button>`).join('')}</div>`;
+  } else {
+    h += `<div class="card list">${sess.map((s) => {
+      const sets = s.exercises.reduce((a, x) => a + x.sets.length, 0);
+      const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
+      return `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
+        <span class="m small">${min != null ? `${min} min · ` : ''}${sets} Sätze</span></span><span class="m">›</span></button>`;
+    }).join('')}</div>`;
+  }
+  return h;
+}
+
+function renderExercise() {
+  const e = S.exercises[S.sub];
+  if (!e) { S.view = 'history'; return renderHistory(); }
+  const hist = M.exerciseHistory(M.sortedSessions(S), e.id);
+  const pts = hist.slice().reverse().map((x) => ({ t: M.ms(x.session.startedAt), w: Math.max(...x.entry.sets.map((s) => s.weightKg)), gf: x.session.source === 'gainsfire', d: M.dateOf(x.session.startedAt) }));
+  let best = null;
+  for (const x of hist) for (const s of x.entry.sets) if (!best || s.weightKg > best.s.weightKg || (s.weightKg === best.s.weightKg && s.reps > best.s.reps)) best = { s, x };
+  const plan = Object.values(S.plans).filter((p) => p.status !== 'archived' && p.days.some((d) => d.exercises.some((q) => q.exerciseId === e.id)))
+    .sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
+  let since = '';
+  if (plan) {
+    const inPlan = hist.filter((x) => M.dateOf(x.session.startedAt) >= plan.startDate);
+    if (inPlan.length) {
+      const top = (x) => Math.max(...x.entry.sets.map((s) => s.weightKg));
+      const diff = M.roundKg(top(inPlan[0]) - top(inPlan[inPlan.length - 1]));
+      since = `<div class="card"><span class="lbl">Seit Planstart</span><b>${diff > 0 ? '+' : ''}${kg(diff)} kg</b><span class="m small">ab ${fmtShort(plan.startDate)}</span></div>`;
+    }
+  }
+  let h = `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
+    <header class="ah"><h1 class="h1s">${esc(e.name)}</h1><span class="m small">${perHand(e.id) ? 'kg je Hand' : ''}</span></header>
+    <div class="card chart"><svg data-chart="${esc(JSON.stringify(pts))}" role="img" aria-label="Höchstes Gewicht je Training"></svg></div>
+    <div class="stats">${best ? `<div class="card"><span class="lbl">Bestwert</span><b>${kg(best.s.weightKg)} × ${best.s.reps}</b><span class="m small">${fmtShort(best.x.session.startedAt)}${best.x.session.source === 'gainsfire' ? ', Gainsfire' : ''}</span></div>` : ''}${since}</div>
+    <div class="card list">${hist.map((x) => {
+      const hard = x.entry.sets.filter((s) => s.effort === 'hard').length;
+      return `<div class="li"><span><b>${fmtDay(x.session.startedAt)}</b> <span class="m small">${esc(x.session.dayName)}</span>${x.session.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}
+        ${x.entry.note ? `<br><span class="m small">${esc(x.entry.note)}</span>` : ''}</span>
+        <span class="right">${esc(setsText(x.entry.sets))}${hard ? `<br><span class="m small">${hard}× am Limit</span>` : ''}</span></div>`;
+    }).join('')}</div>`;
+  return h;
+}
+
+function drawCharts() {
+  for (const svg of $app.querySelectorAll('svg[data-chart]')) {
+    const pts = JSON.parse(svg.dataset.chart);
+    const W = svg.clientWidth || 300;
+    const H = svg.clientHeight || 160;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    if (!pts.length) { svg.innerHTML = ''; continue; }
+    const L = 44, R = 16, T = 18, B = 26;
+    let lo = Math.min(...pts.map((p) => p.w));
+    let hi = Math.max(...pts.map((p) => p.w));
+    if (hi - lo < 5) { const mid = (hi + lo) / 2; lo = mid - 2.5; hi = mid + 2.5; }
+    const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
+    const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+    const X = (t) => (t1 === t0 ? L + (W - L - R) / 2 : L + ((t - t0) / (t1 - t0)) * (W - L - R));
+    const Y = (w) => T + ((hi - w) / (hi - lo)) * (H - T - B);
+    const stepT = [1, 2, 2.5, 5, 10, 20, 25, 50, 100].find((v) => (hi - lo) / v <= 4) || 100;
+    const ticks = [];
+    for (let v = Math.ceil(lo / stepT) * stepT; v <= hi; v += stepT) ticks.push(M.roundKg(v));
+    let s = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#262a30"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
+    if (pts.length > 1) s += `<polyline points="${pts.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="#4a4f57" stroke-dasharray="3 4"/>`;
+    const app = pts.filter((p) => !p.gf);
+    if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
+    s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="4.5" fill="${p.gf ? '#6b7078' : 'var(--acc)'}"/>`).join('');
+    const lp = pts[pts.length - 1];
+    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} kg</text>`;
+    s += `<text x="${L}" y="${H - 6}" fill="#8a9097" font-size="12">${fmtShort(pts[0].d)}</text>`;
+    if (pts.length > 1) s += `<text x="${W - R}" y="${H - 6}" text-anchor="end" fill="#8a9097" font-size="12">${fmtShort(lp.d)}</text>`;
+    svg.innerHTML = s;
+  }
+}
+
+function renderSession() {
+  const s = S.sessions[S.sub];
+  if (!s) { S.view = 'history'; return renderHistory(); }
+  const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
+  return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
+    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span></header>
+    ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
+    <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
+      <span class="right">${x.skipped ? '<span class="m">übersprungen</span>' : x.sets.map((st) => `${kg(st.weightKg)} × ${st.reps}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
+    <div class="row2"><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Teilen</button><button class="btn danger" data-act="delsession" data-id="${esc(s.id)}">Löschen</button></div>`;
+}
+
+// ---------- views: data ----------
+
+function exportFrom() {
+  if (S.exportRange === 'all') return null;
+  return M.addDays(M.localDate(), S.exportRange === '4w' ? -28 : -91);
+}
+
+function renderImportPreview() {
+  const d = S.importDraft;
+  if (!d) return '';
+  if (d.errors) {
+    return `<div class="card errbox"><b>Nicht importiert</b><ul>${d.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>
+      <p class="m small">Schick die Meldung an den Fitnesscoach, er korrigiert die Datei.</p><button class="btn" data-act="cancelimport">Schließen</button></div>`;
+  }
+  const pv = d.preview;
+  const plans = [...pv.plAdded, ...pv.plReplaced].map((p) => {
+    const nEx = p.days.reduce((a, x) => a + x.exercises.length, 0);
+    const replaced = pv.plReplaced.includes(p);
+    return `<div class="pv"><b>${esc(p.name)}</b>${replaced ? ' <span class="tag warn">ersetzt vorhandenen</span>' : ''}<br>
+      <span class="small">${plural(p.days.length, 'Plan', 'Pläne')} (${esc(p.days.map((x) => x.name).join(', '))}) · ${nEx} Übungen · ab ${fmtShort(p.startDate)}</span>
+      ${p.note ? `<br><span class="m small">${esc(p.note)}</span>` : ''}</div>`;
+  }).join('');
+  const lines = [];
+  if (pv.exAdded.length || pv.exUpdated.length) lines.push(`Übungen: ${pv.exAdded.length} neu, ${pv.exUpdated.length} schon bekannt`);
+  if (pv.seAdded.length || pv.seDupes) lines.push(`Trainings: ${pv.seAdded.length} neu${pv.seDupes ? `, ${pv.seDupes} schon vorhanden (werden übersprungen)` : ''}`);
+  if (pv.withHistory) lines.push(`${plural(pv.withHistory, 'Übung', 'Übungen')} mit vorhandenem Verlauf verknüpft`);
+  const canArchive = d.data.plans.length && pv.otherActive.length;
+  return `<div class="card pvbox"><span class="lbl">Vorschau${d.name ? ` · ${esc(d.name)}` : ''}</span>${plans}
+    ${lines.map((l) => `<div class="small">${esc(l)}</div>`).join('')}
+    ${canArchive ? `<label class="chk"><input type="checkbox" data-change="archive" ${d.archive ? 'checked' : ''}><span>Bisherige Pläne ins Archiv (${esc(pv.otherActive.map((p) => p.name).join(', '))})</span></label>` : ''}
+    <div class="row2"><button class="btn" data-act="cancelimport">Abbrechen</button><button class="btn p" data-act="doimport">Importieren</button></div></div>`;
+}
+
+function renderData() {
+  const from = exportFrom();
+  const inRange = Object.values(S.sessions).filter((s) => !from || M.dateOf(s.startedAt) >= from).sort((a, b) => M.ms(a.startedAt) - M.ms(b.startedAt));
+  const last = S.meta.lastBackupAt;
+  return `<header class="ah"><h1>Daten</h1></header>
+    <section class="card stackc"><b>Plan oder Daten einfügen</b>
+      <span class="m small">JSON vom Fitnesscoach, umgewandelte Gainsfire-Trainings oder eine Sicherung.</span>
+      <textarea class="ta code" data-bind="paste" placeholder='{ "format": "trainingsapp", … }' aria-label="JSON einfügen" spellcheck="false" autocapitalize="off" autocomplete="off">${esc(S.pasteText)}</textarea>
+      <div class="row3"><button class="btn" data-act="clip">Einfügen</button><label class="btn">Datei …<input type="file" accept=".json,application/json,text/plain" data-change="file" hidden></label><button class="btn p" data-act="verify">Prüfen</button></div>
+    </section>
+    ${renderImportPreview()}
+    <section class="card stackc"><b>Export für Fitnesscoach</b>
+      <div class="seg"><button class="${S.exportRange === '4w' ? 'on' : ''}" data-act="range" data-r="4w">4 Wochen</button><button class="${S.exportRange === '3m' ? 'on' : ''}" data-act="range" data-r="3m">3 Monate</button><button class="${S.exportRange === 'all' ? 'on' : ''}" data-act="range" data-r="all">Alles</button></div>
+      <span class="m small">${inRange.length ? `${plural(inRange.length, 'Training', 'Trainings')} · ${fmtShort(inRange[0].startedAt)}–${fmtShort(inRange[inRange.length - 1].startedAt)}` : 'Keine Trainings im Zeitraum'}</span>
+      <div class="row2"><button class="btn p" data-act="shareexport">Teilen …</button><button class="btn" data-act="copyexport">Kopieren</button></div>
+    </section>
+    <section class="card stackc"><b>Sicherung</b>
+      <span class="m small">Enthält alle Pläne, Trainings und Übungen. Zuletzt: ${last ? `${fmtDay(last)} (${relDay(daysAgo(M.dateOf(last)))})` : 'noch nie'}.
+      Zum Wiederherstellen die Sicherung oben einfügen oder als Datei wählen.</span>
+      <div class="row2"><button class="btn" data-act="backup">Sichern …</button><button class="btn" data-act="copybackup">Kopieren</button></div>
+    </section>`;
+}
+
+async function prepareImport(obj, name) {
+  const v = M.validateFile(obj, new Set(Object.keys(S.exercises)));
+  if (!v.ok) {
+    S.importDraft = { errors: v.errors };
+    log('warn', 'Import abgelehnt', { name, errors: v.errors.slice(0, 5) });
+  } else {
+    const preview = M.planImport(S, v.data);
+    S.importDraft = { data: v.data, preview, name, archive: preview.otherActive.length > 0 && v.data.plans.length > 0 && v.data.source !== 'app' };
+  }
+  render();
+}
+
+// ---------- views: more ----------
+
+function renderMore() {
+  const st = settings();
+  const plans = Object.values(S.plans).sort((a, b) => (a.status === 'archived') - (b.status === 'archived') || b.startDate.localeCompare(a.startDate));
+  const entries = getLog();
+  const errors = entries.filter((e) => e.level === 'error').length;
+  return `<header class="ah"><h1>Mehr</h1></header>
+    <section class="card stackc"><b>Planpakete</b>
+      ${plans.length ? plans.map((p) => `<div class="li"><span><b>${esc(p.name)}</b><br><span class="m small">${p.status === 'archived' ? 'archiviert' : 'aktiv'} · seit ${fmtShort(p.startDate)} · ${esc(p.days.map((d) => d.name).join(', '))}</span></span>
+        <span class="btns">${p.status === 'archived'
+          ? `<button class="chip" data-act="unarchive" data-id="${esc(p.id)}">Zurückholen</button><button class="chip danger" data-act="delplan" data-id="${esc(p.id)}">Löschen</button>`
+          : `<button class="chip" data-act="archive" data-id="${esc(p.id)}">Archivieren</button>`}</span></div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
+    </section>
+    <section class="card stackc"><b>Pause und Alarm</b>
+      <label class="chk"><input type="checkbox" data-change="set" data-k="sound" ${st.sound ? 'checked' : ''}><span>Ton am Pausenende (wenn die App offen ist)</span></label>
+      <label class="chk"><input type="checkbox" data-change="set" data-k="awake" ${st.awake ? 'checked' : ''}><span>Bildschirm während des Trainings anlassen${wakeLockSupported() ? '' : ' (von diesem Browser nicht unterstützt)'}</span></label>
+      <label class="lbl" for="sc">Name des Kurzbefehls für „Alarm aufs iPhone“</label>
+      <input id="sc" class="field" data-change="shortcut" value="${esc(st.shortcut)}" autocomplete="off">
+      <details><summary>Kurzbefehl einrichten (einmalig)</summary><ol class="small steps">
+        <li>App „Kurzbefehle“ öffnen, unten auf „+“ tippen.</li>
+        <li>Aktion „Timer starten“ hinzufügen.</li>
+        <li>Bei der Dauer auf die Zahl tippen und „Kurzbefehleingabe“ wählen, als Einheit „Sekunden“.</li>
+        <li>Den Kurzbefehl genau so nennen wie oben eingetragen (${esc(st.shortcut)}).</li>
+        <li>Unten mit „Testen“ prüfen: Die Kurzbefehle-App öffnet sich kurz, der Timer läuft. Zurück kommst du über „◀“ oben links.</li>
+        <li>Startet kein Timer, vor „Timer starten“ die Aktion „Zahlen aus Eingabe abrufen“ einfügen und deren Ergebnis als Dauer nehmen.</li>
+      </ol></details>
+      <button class="btn" data-act="testshortcut">Kurzbefehl testen (10 Sekunden)</button>
+    </section>
+    <section class="card stackc"><b>Protokoll</b>
+      <span class="m small">${plural(entries.length, 'Eintrag', 'Einträge')}${errors ? `, davon ${plural(errors, 'Fehler', 'Fehler')}` : ', keine Fehler'}. Bleibt auf dem iPhone; zum Auswerten kopieren oder teilen.</span>
+      <div class="row3"><button class="btn" data-act="togglelog">${S.showLog ? 'Ausblenden' : 'Ansehen'}</button><button class="btn" data-act="copylog">Kopieren</button><button class="btn" data-act="sharelog">Teilen</button></div>
+      ${S.showLog ? `<pre class="log">${entries.slice(-80).reverse().map((e) => `<span class="${e.level}">${esc(e.t.slice(5, 16).replace('T', ' '))} ${esc(e.msg)}${e.data !== undefined ? ' ' + esc(JSON.stringify(e.data)) : ''}</span>`).join('\n')}</pre>
+        <button class="linklike small" data-act="clearlog">Protokoll leeren</button>` : ''}
+    </section>
+    <section class="card stackc"><b>Speicher</b>
+      <span class="m small">${plural(Object.keys(S.plans).length, 'Planpaket', 'Planpakete')} · ${plural(Object.keys(S.sessions).length, 'Training', 'Trainings')} · ${plural(Object.keys(S.exercises).length, 'Übung', 'Übungen')}.
+      ${S.persisted === true ? 'Dauerhafter Speicher ist aktiv.' : 'Die Daten liegen nur auf diesem Gerät. Wird die App vom Home-Bildschirm gelöscht, sind sie weg: regelmäßig sichern.'}</span>
+      <button class="btn danger" data-act="wipe">Alle Daten löschen</button>
+    </section>
+    <p class="m small center">Training ${APP_VERSION}${isStandalone() ? '' : ' · im Browser geöffnet'}</p>`;
+}
+
+// ---------- render ----------
+
+const VIEWS = { plans: renderPlans, training: renderTraining, finish: renderFinish, history: renderHistory, exercise: renderExercise, session: renderSession, data: renderData, more: renderMore };
+const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['data', 'Daten'], ['more', 'Mehr']];
+
+function render() {
+  if (S.view === 'training' && !S.active) S.view = 'plans';
+  let body;
+  try {
+    body = VIEWS[S.view]();
+  } catch (e) {
+    log('error', `Anzeige „${S.view}“ fehlgeschlagen`, { msg: e.message, stack: e.stack });
+    body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="plans">Zu den Plänen</button></div>`;
+  }
+  const tabView = { exercise: 'history', session: 'history', finish: 'plans' }[S.view] || S.view;
+  const tabs = S.view === 'training' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
+  $app.innerHTML = `<main class="view v-${S.view}">${body}</main>${tabs}${renderRest()}${renderModal()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  drawCharts();
+}
+
+function tick() {
+  if (!S.active || S.view !== 'training') return;
+  const el = $app.querySelector('[data-elapsed]');
+  if (el) el.textContent = fmtDur((Date.now() - M.ms(S.active.startedAt)) / 1000);
+  const r = S.active.rest;
+  if (!r) return;
+  const rem = (r.endAt - Date.now()) / 1000;
+  const t = $app.querySelector('[data-rest-time]');
+  if (t) t.textContent = rem > 0 ? fmtDur(rem) : '+' + fmtDur(-rem);
+  const ring = $app.querySelector('[data-ring]');
+  if (ring) ring.style.strokeDashoffset = String(CIRC * (1 - Math.max(0, rem) / r.total));
+  if (rem <= 0 && !r.beeped) {
+    r.beeped = true;
+    // only beep if we are on time; after returning from the lock screen a late beep would just confuse
+    if (rem > -3 && document.visibilityState === 'visible' && settings().sound) beep();
+    $app.querySelector('.sheet')?.classList.add('over');
+    const lab = $app.querySelector('[data-rest-label]');
+    if (lab) lab.textContent = 'Pause vorbei';
+    saveActive();
+  }
+}
+
+// ---------- actions ----------
+
+const ACT = {
+  go({ v }) { S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
+  toggle({ k }) { S.open[k] = !S.open[k]; render(); },
+  resume() { S.view = 'training'; awake(); render(); },
+  start({ p, d }) {
+    if (S.active) {
+      return modal({
+        title: 'Es läuft schon ein Training',
+        text: `${S.active.dayName}, seit ${fmtTime(S.active.startedAt)} Uhr. Fortsetzen oder verwerfen und neu starten?`,
+        buttons: [
+          { label: 'Fortsetzen', style: 'p', fn: () => ACT.resume() },
+          { label: 'Verwerfen und neu starten', style: 'danger', fn: () => { discardActive(); startTraining(p, d); } },
+          { label: 'Abbrechen' },
+        ],
+      });
+    }
+    startTraining(p, d);
+  },
+
+  // training
+  jump({ i }) { S.active.cur = +i; saveActive(); render(); window.scrollTo(0, 0); },
+  prev() { if (S.active.cur > 0) ACT.jump({ i: S.active.cur - 1 }); },
+  next() { if (S.active.cur < S.active.exercises.length - 1) ACT.jump({ i: S.active.cur + 1 }); },
+  sel({ i }) { curEx().sel = +i; render(); },
+  inc({ k }) { adjust(k, 1); },
+  dec({ k }) { adjust(k, -1); },
+  step() {
+    const x = curEx();
+    const vals = [1, 1.25, 2, 2.5, 5];
+    const nxt = vals[(vals.indexOf(stepFor(x.exerciseId)) + 1) % vals.length];
+    setMeta('steps', { ...(S.meta.steps || {}), [x.exerciseId]: nxt });
+    render();
+  },
+  check() {
+    unlockAudio();
+    const x = curEx();
+    const r = x.rows[x.sel];
+    if (!r) return;
+    const wasDone = r.done;
+    r.done = true;
+    if (!wasDone) {
+      r.at = M.localISO();
+      x.lastDone = x.sel;
+      S.active.rest = { endAt: Date.now() + x.restSec * 1000, total: x.restSec, beeped: false };
+    }
+    x.sel = x.rows.findIndex((q) => !q.done);
+    saveActive();
+    render();
+  },
+  effort({ i, e }) { const r = curEx().rows[+i]; r.effort = r.effort === e ? undefined : e; saveActive(); render(); },
+  hint() {
+    const x = curEx();
+    x.hintTaken = true;
+    x.rows.forEach((r) => { if (!r.done) { r.weightKg = x.hint.toKg; r.reps = x.hint.reps; } });
+    log('info', 'Steigerung übernommen', { exercise: x.exerciseId, to: x.hint.toKg });
+    saveActive(); render();
+  },
+  unhint() {
+    const x = curEx();
+    x.hintTaken = false;
+    x.rows.forEach((r, i) => { if (!r.done && x.orig[i]) { r.weightKg = x.orig[i].weightKg; r.reps = x.orig[i].reps; } });
+    saveActive(); render();
+  },
+  addset() {
+    const x = curEx();
+    const l = x.rows[x.rows.length - 1] || { weightKg: x.target.weightKg, reps: x.target.repsMin };
+    x.rows.push({ weightKg: l.weightKg, reps: l.reps, done: false });
+    x.sel = x.rows.length - 1;
+    x.skipped = false;
+    saveActive(); render();
+  },
+  delset() {
+    const x = curEx();
+    if (x.sel >= x.target.sets && !x.rows[x.sel]?.done) x.rows.splice(x.sel, 1);
+    x.sel = x.rows.findIndex((q) => !q.done);
+    saveActive(); render();
+  },
+  skip() {
+    const a = S.active;
+    const x = curEx();
+    x.skipped = !x.skipped;
+    if (x.skipped) {
+      log('info', 'Übung übersprungen', { exercise: x.exerciseId });
+      if (a.cur < a.exercises.length - 1) a.cur++;
+    } else if (x.sel < 0) x.sel = x.rows.findIndex((q) => !q.done);
+    saveActive(); render(); window.scrollTo(0, 0);
+  },
+  note() { const x = curEx(); x.showNote = !x.showNote; render(); },
+  restadd({ s }) {
+    const r = S.active.rest;
+    r.endAt += Number(s) * 1000;
+    r.total = Math.max(15, r.total + Number(s));
+    if (r.endAt > Date.now()) r.beeped = false;
+    saveActive(); render();
+  },
+  restclose() { S.active.rest = null; saveActive(); render(); },
+  alarm() {
+    const r = S.active.rest;
+    const rem = (r.endAt - Date.now()) / 1000;
+    if (rem <= 1) return toast('Die Pause ist schon vorbei');
+    log('info', 'Alarm an Kurzbefehl übergeben', { sec: Math.round(rem) });
+    window.location.href = shortcutUrl(settings().shortcut, rem);
+  },
+  end() {
+    const a = S.active;
+    const nDone = a.exercises.reduce((s, x) => s + x.rows.filter((r) => r.done).length, 0);
+    const open = a.exercises.filter((x) => !x.skipped && !exDone(x)).length;
+    const discard = {
+      label: 'Verwerfen', style: 'danger',
+      fn: () => modal({
+        title: 'Training wirklich verwerfen?', text: 'Alle Sätze dieses Trainings gehen verloren.',
+        buttons: [{ label: 'Verwerfen', style: 'danger', fn: () => { discardActive(); S.view = 'plans'; render(); } }, { label: 'Abbrechen' }],
+      }),
+    };
+    modal({
+      title: 'Training beenden?',
+      text: nDone ? `${plural(nDone, 'Satz', 'Sätze')} erledigt${open ? `, ${plural(open, 'Übung', 'Übungen')} noch offen` : ''}.` : 'Es ist noch kein Satz erledigt.',
+      buttons: [...(nDone ? [{ label: 'Training abschließen', style: 'p', fn: finishTraining }] : []), { label: 'Weiter trainieren' }, discard],
+    });
+  },
+
+  // finish, history
+  async sharesession({ id }) {
+    const s = S.sessions[id];
+    const r = await shareJson(M.buildExport(S, { sessionIds: [id] }), `training-${M.dateOf(s.startedAt)}-${slug(s.dayName)}.json`);
+    log('info', 'Training geteilt', { id, result: r });
+  },
+  histtab({ t }) { S.histTab = t; render(); },
+  exdetail({ id }) { S.view = 'exercise'; S.sub = id; render(); window.scrollTo(0, 0); },
+  sessdetail({ id }) { S.view = 'session'; S.sub = id; render(); window.scrollTo(0, 0); },
+  delsession({ id }) {
+    const s = S.sessions[id];
+    modal({
+      title: 'Training löschen?', text: `${fmtDay(s.startedAt)} · ${s.dayName}. Das lässt sich nicht rückgängig machen.`,
+      buttons: [{ label: 'Löschen', style: 'danger', fn: async () => {
+        try { await DB.deleteRecord('sessions', id); } catch (e) { log('error', 'Training löschen fehlgeschlagen', { msg: e.message }); toast('Löschen fehlgeschlagen'); return; }
+        delete S.sessions[id];
+        log('info', 'Training gelöscht', { id });
+        S.view = 'history'; render();
+      } }, { label: 'Abbrechen' }],
+    });
+  },
+
+  // data
+  async clip() {
+    try {
+      S.pasteText = await navigator.clipboard.readText();
+      render();
+      ACT.verify();
+    } catch {
+      toast('Lange ins Feld tippen und „Einsetzen“ wählen');
+      $app.querySelector('textarea[data-bind="paste"]')?.focus();
+    }
+  },
+  verify() {
+    const p = M.parseText(S.pasteText);
+    if (!p.ok) { S.importDraft = { errors: [p.error] }; log('warn', 'Import: kein gültiges JSON', { msg: p.error }); render(); return; }
+    prepareImport(p.value, '');
+  },
+  cancelimport() { S.importDraft = null; render(); },
+  async doimport() {
+    const d = S.importDraft;
+    const recs = M.applyImport(S, d.data, { archiveOthers: d.archive });
+    if (!(await putRecords(recs, 'Import'))) return;
+    log('info', 'Import', { source: d.data.source, plans: d.data.plans.map((p) => p.id), exercises: recs.exercises.length, sessions: recs.sessions.length, archived: d.archive });
+    S.importDraft = null;
+    S.pasteText = '';
+    persistStorage();
+    const parts = [];
+    if (d.data.plans.length) parts.push(plural(d.data.plans.length, 'Planpaket', 'Planpakete'));
+    if (recs.sessions.length) parts.push(plural(recs.sessions.length, 'Training', 'Trainings'));
+    if (d.data.plans.length) S.view = 'plans';
+    render();
+    toast(`Importiert: ${parts.join(', ') || 'Übungen'}`);
+  },
+  range({ r }) { S.exportRange = r; render(); },
+  async shareexport() {
+    const file = M.buildExport(S, { from: exportFrom() });
+    if (!file.sessions.length) return toast('Keine Trainings im Zeitraum');
+    const r = await shareJson(file, `training-export-${M.localDate()}.json`);
+    log('info', 'Export geteilt', { sessions: file.sessions.length, result: r });
+  },
+  async copyexport() {
+    const file = M.buildExport(S, { from: exportFrom() });
+    if (!file.sessions.length) return toast('Keine Trainings im Zeitraum');
+    if (await copyText(JSON.stringify(file, null, 2), 'Kopiert – jetzt beim Fitnesscoach einfügen')) log('info', 'Export kopiert', { sessions: file.sessions.length });
+  },
+  async backup() {
+    const file = M.buildExport(S, { full: true });
+    const r = await shareJson(file, `training-sicherung-${M.localDate()}.json`);
+    if (r !== 'aborted') {
+      await setMeta('lastBackupAt', M.localISO());
+      log('info', 'Sicherung erstellt', { sessions: file.sessions.length, result: r });
+      render();
+    }
+  },
+  async copybackup() {
+    const file = M.buildExport(S, { full: true });
+    if (await copyText(JSON.stringify(file), 'Sicherung kopiert')) {
+      await setMeta('lastBackupAt', M.localISO());
+      log('info', 'Sicherung kopiert', { sessions: file.sessions.length });
+      render();
+    }
+  },
+
+  // more
+  async archive({ id }) {
+    const rec = { ...S.plans[id], status: 'archived' };
+    if (await putRecords({ plans: [rec] }, 'Archivieren')) { S.plans[id] = rec; log('info', 'Planpaket archiviert', { id }); render(); }
+  },
+  async unarchive({ id }) {
+    const rec = { ...S.plans[id], status: 'active' };
+    if (await putRecords({ plans: [rec] }, 'Zurückholen')) { S.plans[id] = rec; log('info', 'Planpaket zurückgeholt', { id }); render(); }
+  },
+  delplan({ id }) {
+    modal({
+      title: 'Planpaket löschen?', text: `„${S.plans[id].name}“ wird gelöscht. Deine Trainings damit bleiben im Verlauf.`,
+      buttons: [{ label: 'Löschen', style: 'danger', fn: async () => {
+        try { await DB.deleteRecord('plans', id); } catch (e) { log('error', 'Planpaket löschen fehlgeschlagen', { msg: e.message }); return toast('Löschen fehlgeschlagen'); }
+        delete S.plans[id];
+        log('info', 'Planpaket gelöscht', { id });
+        render();
+      } }, { label: 'Abbrechen' }],
+    });
+  },
+  testshortcut() { log('info', 'Kurzbefehl-Test'); window.location.href = shortcutUrl(settings().shortcut, 10); },
+  togglelog() { S.showLog = !S.showLog; render(); },
+  copylog() { copyText(logText(), 'Protokoll kopiert'); },
+  async sharelog() {
+    const text = logText();
+    const file = new File([text], `training-protokoll-${M.localDate()}.txt`, { type: 'text/plain' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    copyText(text, 'Teilen nicht möglich – Protokoll kopiert');
+  },
+  clearlog() { clearLog().then(() => { log('info', 'Protokoll geleert'); render(); }); },
+  wipe() {
+    modal({
+      title: 'Alle Daten löschen?', text: 'Pläne, Trainings, Übungen und Einstellungen werden von diesem Gerät gelöscht. Vorher sichern!',
+      buttons: [{ label: 'Weiter', style: 'danger', fn: () => modal({
+        title: 'Wirklich alles löschen?', text: 'Das lässt sich nicht rückgängig machen.',
+        buttons: [{ label: 'Endgültig löschen', style: 'danger', fn: async () => {
+          await DB.clearAll();
+          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, meta: {}, active: null, view: 'plans' });
+          keepAwake(false);
+          log('warn', 'Alle Daten gelöscht');
+          render();
+        } }, { label: 'Abbrechen' }],
+      }) }, { label: 'Abbrechen' }],
+    });
+  },
+
+  // modal
+  mbtn({ i }) {
+    const b = S.modal.buttons[+i];
+    S.modal = null;
+    if (b.fn) b.fn(); else render();
+  },
+};
+
+/** Sets the weight of the selected set; later open sets follow, since one usually keeps the weight. */
+function setWeight(x, w) {
+  x.rows[x.sel].weightKg = w;
+  for (let j = x.sel + 1; j < x.rows.length; j++) if (!x.rows[j].done) x.rows[j].weightKg = w;
+}
+
+function adjust(k, dir) {
+  const x = curEx();
+  const r = curRow();
+  if (!r) return;
+  if (k === 'w') setWeight(x, Math.max(0, M.roundKg(r.weightKg + dir * stepFor(x.exerciseId))));
+  else r.reps = Math.max(0, r.reps + dir);
+  saveActive();
+  render();
+}
+
+const BIND = {
+  paste(v) { S.pasteText = v; },
+  exnote(v) { curEx().note = v; saveActiveSoon(); },
+  snote(v) {
+    const s = S.sessions[S.sub];
+    if (!s) return;
+    s.note = v;
+    clearTimeout(BIND.t);
+    BIND.t = setTimeout(() => putRecords({ sessions: [s] }, 'Notiz'), 500);
+  },
+};
+
+const CHANGE = {
+  num(el) {
+    const r = curRow();
+    if (!r) return;
+    const v = M.parseNum(el.value);
+    if (el.dataset.k === 'w') { if (!Number.isNaN(v) && v >= 0) setWeight(curEx(), M.roundKg(v)); }
+    else if (Number.isInteger(v) && v >= 0) r.reps = v;
+    saveActive();
+    render();
+  },
+  async file(el) {
+    const f = el.files?.[0];
+    if (!f) return;
+    const p = M.parseText(await f.text());
+    if (!p.ok) { S.importDraft = { errors: [p.error] }; log('warn', 'Import: Datei ist kein JSON', { name: f.name }); render(); return; }
+    S.pasteText = '';
+    prepareImport(p.value, f.name);
+  },
+  archive(el) { S.importDraft.archive = el.checked; },
+  set(el) { setMeta('settings', { ...settings(), [el.dataset.k]: el.checked }); if (el.dataset.k === 'awake') keepAwake(el.checked && !!S.active); },
+  shortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), shortcut: v }); },
+};
+
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const fn = ACT[el.dataset.act];
+  if (!fn) return;
+  Promise.resolve()
+    .then(() => fn(el.dataset, el))
+    .catch((e) => { log('error', `Aktion „${el.dataset.act}“ fehlgeschlagen`, { msg: e.message, stack: e.stack }); toast('Da ist etwas schiefgelaufen'); });
+});
+document.addEventListener('input', (ev) => { const b = ev.target.dataset?.bind; if (b) BIND[b]?.(ev.target.value, ev.target); });
+document.addEventListener('change', (ev) => {
+  const c = ev.target.dataset?.change;
+  if (!c) return;
+  Promise.resolve().then(() => CHANGE[c]?.(ev.target)).catch((e) => log('error', `Eingabe „${c}“ fehlgeschlagen`, { msg: e.message, stack: e.stack }));
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.classList?.contains('num')) ev.target.blur(); });
+window.addEventListener('resize', () => drawCharts());
+
+// ---------- start ----------
+
+async function boot() {
+  try {
+    const st = await DB.loadAll();
+    Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, meta: st.meta });
+    initLog(st.meta.log);
+    S.active = st.meta.active || null;
+  } catch (e) {
+    log('error', 'Gespeicherte Daten konnten nicht geladen werden', { msg: e.message });
+    $app.innerHTML = `<div class="card errbox"><b>Die gespeicherten Daten konnten nicht geladen werden.</b><p class="small">${esc(e.message)}</p></div>`;
+    return;
+  }
+  log('info', 'App gestartet', { version: APP_VERSION, standalone: isStandalone(), plans: Object.keys(S.plans).length, sessions: Object.keys(S.sessions).length });
+  if (S.active) {
+    S.view = 'training';
+    log('info', 'Laufendes Training wiederhergestellt', { id: S.active.id });
+    awake();
+  }
+  navigator.storage?.persisted?.().then((p) => { S.persisted = p; }).catch(() => {});
+  render();
+  setInterval(tick, 250);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('./sw.js').catch((e) => log('warn', 'Service Worker nicht registriert', { msg: e.message }));
+  }
+}
+
+boot();

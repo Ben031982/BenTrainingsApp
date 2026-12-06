@@ -1,0 +1,77 @@
+{
+  "format": "trainingsapp",
+  "version": 1,
+  "exportedAt": "2026-12-06T10:00:00+01:00",
+  "source": "gainsfire",
+  "exercises": [
+    { "id": "beinpresse", "name": "Beinpresse", "load": "total", "aliases": [] },
+    { "id": "latzug", "name": "Latzug", "load": "total", "aliases": ["Latziehen zur Brust"] },
+    { "id": "bankdruecken-geraet", "name": "Bankdrücken Gerät", "load": "total", "aliases": ["Bankdrücken - Trainingsgerät"] },
+    { "id": "beinbeugen-sitzend", "name": "Beinbeugen sitzend", "load": "total", "aliases": ["Beinbeugen - Beincurls, sitzend"] },
+    { "id": "seitheben-maschine", "name": "Seitheben Maschine", "load": "total", "aliases": ["Seitheben - Maschine"] },
+    { "id": "trizeps-maschine", "name": "Trizeps Maschine", "load": "total", "aliases": ["Trizepsdrücken an der Maschine"] },
+    { "id": "hyperextensions", "name": "Hyperextensions", "load": "total", "aliases": ["Hyperextensions - Maschine"] },
+    { "id": "beinbeugen-liegend", "name": "Beinbeugen liegend", "load": "total", "aliases": ["Beinbeugen - Beincurls, liegend"] },
+    { "id": "kh-kniebeugen", "name": "KH-Kniebeugen", "load": "perHand", "aliases": ["Kniebeugen mit Kurzhanteln"] },
+    { "id": "schraegbank-kh", "name": "Schrägbank KH", "load": "perHand", "aliases": ["Schrägbankdrücken mit Kurzhanteln"] },
+    { "id": "rudern-seilzug-eng", "name": "Rudern Seilzug eng", "load": "total", "aliases": ["Rudern am Seilzug, enger Griff"] },
+    { "id": "schulterdruecken-maschine", "name": "Schulterdrücken Maschine", "load": "total", "aliases": ["Schulterdrücken - Maschine"] },
+    { "id": "beinstrecken", "name": "Beinstrecken", "load": "total", "aliases": [] },
+    { "id": "scott-curls", "name": "Scott Curls", "load": "total", "aliases": ["Scott Curls - Trainingsgerät"] },
+    { "id": "crunch-geraet", "name": "Crunch Gerät", "load": "total", "aliases": ["Crunch am Gerät"] }
+  ],
+  "sessions": [
+    {
+      "id": "gf-2026-09-19-1147",
+      "source": "gainsfire",
+      "planId": null,
+      "dayId": null,
+      "dayName": "ESN Ganzkörper Training 1",
+      "startedAt": "2026-09-19T11:47:00+02:00",
+      "endedAt": "2026-09-19T12:18:04+02:00",
+      "exercises": [
+        { "exerciseId": "beinpresse", "name": "Beinpresse", "target": null, "sets": [
+          { "weightKg": 125, "reps": 10 }, { "weightKg": 125, "reps": 10 }, { "weightKg": 125, "reps": 12 } ] },
+        { "exerciseId": "latzug", "name": "Latziehen zur Brust", "target": null, "sets": [
+          { "weightKg": 56.5, "reps": 10 }, { "weightKg": 56.5, "reps": 10 } ] },
+        { "exerciseId": "bankdruecken-geraet", "name": "Bankdrücken - Trainingsgerät", "target": null, "sets": [
+          { "weightKg": 38, "reps": 10 }, { "weightKg": 38, "reps": 10 }, { "weightKg": 38, "reps": 10 } ] },
+        { "exerciseId": "beinbeugen-sitzend", "name": "Beinbeugen - Beincurls, sitzend", "target": null, "sets": [
+          { "weightKg": 40, "reps": 10 }, { "weightKg": 40, "reps": 10 }, { "weightKg": 40, "reps": 10 } ] },
+        { "exerciseId": "seitheben-maschine", "name": "Seitheben - Maschine", "target": null, "sets": [
+          { "weightKg": 30, "reps": 10 }, { "weightKg": 30, "reps": 10 }, { "weightKg": 30, "reps": 10 } ] },
+        { "exerciseId": "trizeps-maschine", "name": "Trizepsdrücken an der Maschine", "target": null, "sets": [
+          { "weightKg": 34.5, "reps": 10 }, { "weightKg": 34.5, "reps": 10 }, { "weightKg": 34.5, "reps": 8 } ] },
+        { "exerciseId": "hyperextensions", "name": "Hyperextensions - Maschine", "target": null, "sets": [
+          { "weightKg": 77.5, "reps": 10 }, { "weightKg": 77.5, "reps": 10 }, { "weightKg": 77.5, "reps": 10 } ] },
+        { "exerciseId": "beinbeugen-liegend", "name": "Beinbeugen - Beincurls, liegend", "target": null, "sets": [
+          { "weightKg": 39, "reps": 10 }, { "weightKg": 39, "reps": 10 }, { "weightKg": 39, "reps": 10 } ] }
+      ]
+    },
+    {
+      "id": "gf-2026-10-11-0926",
+      "source": "gainsfire",
+      "planId": null,
+      "dayId": null,
+      "dayName": "ESN Ganzkörper Training 2",
+      "startedAt": "2026-10-11T09:26:00+02:00",
+      "endedAt": "2026-10-11T09:57:19+02:00",
+      "exercises": [
+        { "exerciseId": "kh-kniebeugen", "name": "Kniebeugen mit Kurzhanteln", "target": null, "sets": [
+          { "weightKg": 15, "reps": 10 }, { "weightKg": 15, "reps": 10 }, { "weightKg": 15, "reps": 10 } ] },
+        { "exerciseId": "schraegbank-kh", "name": "Schrägbankdrücken mit Kurzhanteln", "target": null, "sets": [
+          { "weightKg": 15, "reps": 10 }, { "weightKg": 15, "reps": 10 }, { "weightKg": 15, "reps": 10 } ] },
+        { "exerciseId": "rudern-seilzug-eng", "name": "Rudern am Seilzug, enger Griff", "target": null, "sets": [
+          { "weightKg": 16.5, "reps": 10 }, { "weightKg": 16.5, "reps": 10 }, { "weightKg": 16.5, "reps": 10 } ] },
+        { "exerciseId": "schulterdruecken-maschine", "name": "Schulterdrücken - Maschine", "target": null, "sets": [
+          { "weightKg": 20, "reps": 10 }, { "weightKg": 20, "reps": 10 }, { "weightKg": 20, "reps": 13 } ] },
+        { "exerciseId": "beinstrecken", "name": "Beinstrecken", "target": null, "sets": [
+          { "weightKg": 42.5, "reps": 10 }, { "weightKg": 42.5, "reps": 10 }, { "weightKg": 42.5, "reps": 10 } ] },
+        { "exerciseId": "scott-curls", "name": "Scott Curls - Trainingsgerät", "target": null, "sets": [
+          { "weightKg": 34.5, "reps": 10 }, { "weightKg": 34.5, "reps": 10 }, { "weightKg": 34.5, "reps": 10 } ] },
+        { "exerciseId": "crunch-geraet", "name": "Crunch am Gerät", "target": null, "sets": [
+          { "weightKg": 32, "reps": 10 }, { "weightKg": 32, "reps": 10 }, { "weightKg": 32, "reps": 10 } ] }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+# Datenformat der Trainings-App, Version 1
+
+Diese Datei beschreibt, wie die Trainings-App Pläne und Trainings als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
+
+1. **neue Trainingspläne** im App-Format erzeugen,
+2. **Exporte aus der App lesen** und auswerten,
+3. **alte Gainsfire-Trainings** (PDF-Berichte) in das App-Format umwandeln.
+
+Beispieldateien liegen im Ordner `beispiele/`:
+
+- `plan-wiedereinstieg-2026-12.json` – Plan A und Plan B ab 6.12.2026
+- `gainsfire-import-beispiel.json` – zwei Gainsfire-Trainings, umgewandelt
+
+---
+
+## 1. Grundregeln (für Claude verbindlich)
+
+- Eine Datei ist **ein JSON-Objekt**, UTF-8, ohne Kommentare und ohne Komma nach dem letzten Element.
+- Gib die Datei als **genau einen Codeblock** mit der Kennung `json` aus. Im Codeblock steht nichts außer dem JSON, damit Ben ihn mit einem Tipp kopieren und in die App einfügen kann.
+- Feldnamen sind englisch, Anzeigetexte (`name`, `note`) deutsch.
+- **Gewichte** sind Zahlen in kg mit Punkt als Dezimaltrenner: `12.5`, nicht `"12,5"` und nicht `"12,5 kg"`.
+- **Wiederholungen** sind ganze Zahlen.
+- **Datum** ohne Uhrzeit: `"2026-12-06"`. **Zeitpunkt**: ISO 8601 mit Zeitzone Europe/Berlin, also `"2026-12-08T17:32:00+01:00"` im Winter, `+02:00` im Sommer.
+- **IDs** sind kleingeschrieben, nur `a-z`, `0-9` und `-`. Umlaute werden umschrieben (`ä→ae`, `ö→oe`, `ü→ue`, `ß→ss`). Beispiel: `schraegbank-kh`.
+- **IDs bleiben für immer gleich.** Die App ordnet den Verlauf einer Übung über ihre `id` zu. Wer eine bestehende Übung mit neuer ID anlegt, zerreißt ihren Verlauf. Verwende deshalb immer die IDs aus dem letzten Export.
+- Unbekannte Felder ignoriert die App. Fehlende optionale Felder sind erlaubt.
+
+---
+
+## 2. Aufbau einer Datei
+
+Alle Dateien haben denselben Rahmen. Je nach Zweck sind nur einige Abschnitte gefüllt:
+
+```json
+{
+  "format": "trainingsapp",
+  "version": 1,
+  "exportedAt": "2026-12-06T10:00:00+01:00",
+  "source": "fitnesscoach",
+  "range": { "from": "2026-11-08", "to": "2026-12-06" },
+  "exercises": [],
+  "plans": [],
+  "sessions": []
+}
+```
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `format` | ja | immer `"trainingsapp"` |
+| `version` | ja | immer `1` |
+| `exportedAt` | ja | Zeitpunkt, an dem die Datei erzeugt wurde |
+| `source` | ja | Wer die Datei erzeugt hat: `"app"`, `"fitnesscoach"` oder `"gainsfire"` |
+| `range` | nein | Zeitraum der enthaltenen Trainings (nur in App-Exporten) |
+| `exercises` | nein | Übungskatalog, siehe Abschnitt 3 |
+| `plans` | nein | Trainingspläne, siehe Abschnitt 4 |
+| `sessions` | nein | Absolvierte Trainings, siehe Abschnitt 5 |
+
+Wofür welche Abschnitte gebraucht werden:
+
+| Zweck | `exercises` | `plans` | `sessions` |
+|---|---|---|---|
+| Neuer Plan vom Fitnesscoach | alle Übungen des Plans | der neue Plan | – |
+| Export für die Auswertung | alle vorkommenden Übungen | alle aktiven Pläne | Trainings im Zeitraum |
+| Gainsfire-Umwandlung | alle vorkommenden Übungen | – | die alten Trainings |
+| Komplettsicherung | alle | alle | alle |
+
+---
+
+## 3. `exercises` – Übungskatalog
+
+Jede Übung steht genau einmal im Katalog. Pläne und Trainings verweisen nur über `exerciseId` darauf.
+
+```json
+{
+  "id": "schraegbank-kh",
+  "name": "Schrägbank KH",
+  "load": "perHand",
+  "stepKg": 2.5,
+  "aliases": ["Schrägbankdrücken mit Kurzhanteln"],
+  "note": ""
+}
+```
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `id` | ja | Dauerhafte ID (Regeln siehe oben) |
+| `name` | ja | Kurzer Anzeigename in der App |
+| `load` | ja | Wie das Gewicht gemeint ist, siehe unten |
+| `stepKg` | nein | Kleinster Gewichtssprung am Gerät für die +/–-Tasten. Standard: `2.5` |
+| `aliases` | nein | Andere Namen derselben Übung, z. B. aus Gainsfire. Nur für die Zuordnung beim Import |
+| `note` | nein | Dauerhafter Hinweis zur Übung, z. B. Sitzeinstellung |
+
+**`load`** – was die eingetragene Zahl bedeutet:
+
+| Wert | Bedeutung | Beispiel |
+|---|---|---|
+| `"total"` | Gewicht, das am Gerät oder an der Stange eingestellt ist | Beinpresse 100 kg |
+| `"perHand"` | Gewicht **einer** Kurzhantel | Bizepscurls 10 kg je Hand → `10` |
+| `"bodyweightPlus"` | Zusatzgewicht zum Körpergewicht, `0` = ohne | Klimmzüge +5 kg (für später vorgesehen) |
+
+Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Hanteln).
+
+---
+
+## 4. `plans` – Trainingspläne
+
+**Begriffe:** Ein Eintrag in `plans` ist ein **Planpaket**, also das, was der Fitnesscoach auf einmal liefert, z. B. „Wiedereinstieg Dez 2026“. Es enthält mehrere **Trainingstage** (`days`), die Ben in der App als einzelne Pläne sieht: „Plan A“, „Plan B“. In der App gibt es eine Übersicht aller Trainingstage aus allen aktiven Planpaketen, und Ben wählt jedes Mal selbst, welchen er macht. Das Paket bleibt Woche für Woche gleich, bis es archiviert oder ersetzt wird.
+
+```json
+{
+  "id": "plan-2026-12-wiedereinstieg",
+  "name": "Wiedereinstieg Dez 2026",
+  "createdAt": "2026-12-06T10:00:00+01:00",
+  "startDate": "2026-12-06",
+  "progression": "double",
+  "defaultRestSec": 90,
+  "note": "Wiedereinstieg nach 4 Wochen Pause.",
+  "days": [
+    {
+      "id": "A",
+      "name": "Plan A",
+      "exercises": [
+        { "exerciseId": "bankdruecken-geraet", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 31 }
+      ]
+    }
+  ]
+}
+```
+
+**Plan**
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `id` | ja | Eindeutige ID. **Jeder neue Plan bekommt eine neue ID**, z. B. `plan-2027-01-aufbau`. Alte Pläne bleiben im Verlauf erhalten |
+| `name` | ja | Anzeigename |
+| `createdAt` | ja | Zeitpunkt der Erstellung |
+| `startDate` | ja | Ab wann der Plan gilt |
+| `status` | nein | `"active"` (Standard) oder `"archived"`. Archivierte Planpakete erscheinen nicht mehr in der Übersicht, ihr Verlauf bleibt erhalten. Der Fitnesscoach lässt das Feld weg; die App setzt es |
+| `progression` | ja | `"double"` = Doppelprogression (siehe Abschnitt 6), `"none"` = keine Hinweise |
+| `defaultRestSec` | ja | Standard-Satzpause in Sekunden |
+| `note` | nein | Hinweis zum ganzen Plan, wird beim Import angezeigt |
+| `days` | ja | Trainingstage in der Reihenfolge, in der sie wechseln |
+
+**Trainingstag** (`days[]`)
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `id` | ja | Kurze ID innerhalb des Plans, z. B. `"A"`, `"B"` |
+| `name` | ja | Anzeigename, z. B. `"Plan A"` oder `"Oberkörper"` |
+| `exercises` | ja | Übungen in Trainingsreihenfolge |
+
+**Übung im Plan** (`days[].exercises[]`)
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `exerciseId` | ja | Verweis auf den Übungskatalog |
+| `sets` | ja | Anzahl Arbeitssätze |
+| `repsMin` | ja | Unteres Ende des Wiederholungsbereichs |
+| `repsMax` | ja | Oberes Ende. Feste Wiederholungszahl: `repsMin` = `repsMax` |
+| `weightKg` | ja | Zielgewicht (Bedeutung nach `load` der Übung) |
+| `restSec` | nein | Abweichende Satzpause für diese Übung |
+| `note` | nein | Hinweis, der beim Training über der Übung steht |
+
+---
+
+## 5. `sessions` – absolvierte Trainings
+
+Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **tatsächlich gemachte Sätze** hinein. Sätze, die im Plan standen, aber nicht gemacht wurden, fehlen einfach; der Vergleich mit `target.sets` zeigt das.
+
+```json
+{
+  "id": "s-2026-12-08-1732",
+  "source": "app",
+  "planId": "plan-2026-12-wiedereinstieg",
+  "dayId": "B",
+  "dayName": "Plan B",
+  "startedAt": "2026-12-08T17:32:00+01:00",
+  "endedAt": "2026-12-08T18:21:40+01:00",
+  "note": "Schulter rechts leicht gezwickt",
+  "exercises": [
+    {
+      "exerciseId": "schraegbank-kh",
+      "name": "Schrägbank KH",
+      "target": { "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 12.5 },
+      "sets": [
+        { "weightKg": 12.5, "reps": 12, "effort": "ok",   "at": "2026-12-08T17:36:10+01:00" },
+        { "weightKg": 12.5, "reps": 11, "effort": "ok",   "at": "2026-12-08T17:38:05+01:00" },
+        { "weightKg": 12.5, "reps": 9,  "effort": "hard", "at": "2026-12-08T17:40:12+01:00" }
+      ],
+      "note": ""
+    }
+  ]
+}
+```
+
+**Training**
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `id` | ja | Eindeutig. App: `s-JJJJ-MM-TT-hhmm`. Gainsfire-Import: `gf-JJJJ-MM-TT-hhmm` |
+| `source` | ja | `"app"` oder `"gainsfire"` |
+| `planId` | nein | Plan, nach dem trainiert wurde. `null` bei Gainsfire |
+| `dayId` | nein | Trainingstag im Plan. `null` bei Gainsfire |
+| `dayName` | ja | Anzeigename, bei Gainsfire der dortige Planname |
+| `startedAt` | ja | Beginn |
+| `endedAt` | nein | Ende. Bei Gainsfire: Beginn + Dauer |
+| `note` | nein | Notiz zum ganzen Training |
+| `exercises` | ja | Übungen in tatsächlicher Reihenfolge |
+
+**Übung im Training** (`exercises[]`)
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `exerciseId` | ja | Verweis auf den Übungskatalog |
+| `name` | ja | Name zum Zeitpunkt des Trainings (bleibt lesbar, auch wenn die Übung später umbenannt wird) |
+| `target` | nein | Kopie der Planvorgabe an diesem Tag: `sets`, `repsMin`, `repsMax`, `weightKg`. `null`, wenn die Übung spontan dazukam oder aus Gainsfire stammt |
+| `sets` | ja | Gemachte Sätze. Leer, wenn die Übung übersprungen wurde |
+| `skipped` | nein | `true`, wenn die Übung bewusst ausgelassen wurde |
+| `note` | nein | Notiz zur Übung |
+
+**Satz** (`sets[]`)
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `weightKg` | ja | Tatsächliches Gewicht (Bedeutung nach `load`) |
+| `reps` | ja | Tatsächliche Wiederholungen |
+| `effort` | nein | Wie schwer es sich angefühlt hat, siehe unten. Fehlt, wenn nicht angetippt |
+| `at` | nein | Zeitpunkt, an dem der Satz abgehakt wurde. Daraus ergeben sich die echten Pausen |
+
+**`effort`** – Bens Einschätzung nach dem Satz:
+
+| Wert | Anzeige in der App | Bedeutung |
+|---|---|---|
+| `"easy"` | locker | Deutlich mehr Wiederholungen wären möglich gewesen (etwa 4 oder mehr) |
+| `"ok"` | passt | Fordernd, noch 1 bis 3 Wiederholungen Luft |
+| `"hard"` | am Limit | Keine weitere saubere Wiederholung möglich |
+
+---
+
+## 6. Wie die App die Daten nutzt
+
+Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der App richtig ankommen.
+
+**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete als Übersicht, gruppiert nach Paket, in der Reihenfolge von `days`. Ben wählt frei. Als „Vorschlag“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Gib Trainingstagen deshalb klare, unterscheidbare Namen.
+
+**Vorbelegung der Sätze.** Gewicht und Wiederholungen sind vorausgefüllt, Ben muss sie meist nur abhaken:
+- Gibt es seit `startDate` des Planpakets, zu dem der gewählte Tag gehört, schon ein Training dieser Übung, nimmt die App die Werte vom letzten Mal, Satz für Satz.
+- Sonst nimmt sie das Zielgewicht aus dem Plan und `repsMin`.
+- Ein neuer Plan mit niedrigeren Gewichten (z. B. nach einer Pause) gewinnt also gegen alte, höhere Werte.
+
+**Doppelprogression** (`"progression": "double"`). Ziel: erst die Wiederholungen steigern, dann das Gewicht.
+- Hat Ben beim letzten Mal **in allen Zielsätzen `repsMax` erreicht**, zeigt die App: „Ziel erreicht – heute +2,5 kg?“ (Sprung = `stepKg` der Übung). Ben übernimmt den Vorschlag mit einem Tipp oder ignoriert ihn.
+- Die App ändert den Plan dabei **nicht**. Das Zielgewicht im Plan bleibt, bis der Fitnesscoach einen neuen Plan schreibt. Für die Auswertung zählen die Sätze in `sessions`.
+
+**Pausen.** Nach jedem abgehakten Satz startet der Pausentimer mit `restSec` der Übung, sonst `defaultRestSec` des Plans.
+
+---
+
+## 7. Import-Regeln der App
+
+- **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`.
+- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete ins Archiv sollen. Gibt es die `id` schon, fragt die App, ob das Paket ersetzt werden soll.
+- **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
+- Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
+
+---
+
+## 8. Aufgaben für den Fitnesscoach
+
+### 8.1 Neuen Plan erzeugen
+
+1. Nimm die Übungs-IDs aus dem letzten App-Export. Nur wirklich neue Übungen bekommen neue IDs.
+2. Neue Plan-`id` vergeben, `startDate` setzen, `progression` und `defaultRestSec` festlegen.
+3. In `exercises` **alle** Übungen aufführen, die der Plan verwendet, mit korrektem `load` (Kurzhanteln: `perHand`).
+4. Ausgabe als ein einziger `json`-Codeblock nach Abschnitt 2, mit `"source": "fitnesscoach"`, ohne `sessions`.
+5. Kurz unter dem Codeblock erklären, was sich gegenüber dem alten Plan geändert hat.
+6. **Vorgaben gehören in die Zahlenfelder, nicht in `note`.** Die App liest `note` nur als Anzeigetext. Eine Notiz wie „Woche 1–2 nur 2 Sätze“ bei `"sets": 3` führt dazu, dass die App 3 Sätze als Ziel zeigt.
+7. **Wochenphasen als eigene Planpakete.** Ändern sich Vorgaben nach einigen Wochen (z. B. erst 2 Sätze, ab Woche 3 dann 3 Sätze), bekommt **jede Phase ein eigenes Planpaket** mit eigener `id`, eigenem `name` und passendem `startDate`, z. B. `plan-2026-12-wiedereinstieg-w1` („Wiedereinstieg Woche 1–2“, `"sets": 2`) und später `plan-2026-12-wiedereinstieg-w3` („Wiedereinstieg ab Woche 3“, `"sets": 3`).
+   - Gib **nur das Paket der aktuellen Phase** aus. Sonst erscheinen beide Phasen gleichzeitig in Bens Planübersicht.
+   - Sag Ben unter dem Codeblock, ab wann er das nächste Paket anfordern soll.
+   - Die Übungs-IDs bleiben über alle Phasen gleich, damit der Verlauf durchläuft. Beim Import des nächsten Pakets schiebt Ben das alte ins Archiv.
+
+### 8.2 Export auswerten
+
+Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Sinnvolle Auswertungen:
+- je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
+- Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2) und je Woche
+- `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
+- Trainingshäufigkeit (Abstand zwischen `startedAt`), ausgelassene Übungen (`skipped`), Notizen
+- echte Pausen aus den `at`-Zeitpunkten
+
+### 8.3 Gainsfire-PDF umwandeln
+
+Gainsfire exportiert pro Training einen PDF-Bericht („Dein Training am …“). So wird daraus eine Importdatei:
+
+1. **Kopf:** Datum und Uhrzeit → `startedAt` (Zeitzone Europe/Berlin, Sommerzeit beachten). „Dauer“ → `endedAt` = Beginn + Dauer. „Plan“ → `dayName`. `source` = `"gainsfire"`, `planId` und `dayId` = `null`, `id` = `gf-JJJJ-MM-TT-hhmm`.
+2. **Übungen:** Jede Zeile „125 kg 10 WDH“ wird ein Satz `{ "weightKg": 125, "reps": 10 }`. Kein `effort`, kein `at`, `target` = `null`.
+3. **Zuordnung:** Den Gainsfire-Namen über `aliases` einer vorhandenen Übung zuordnen, z. B. „Latziehen zur Brust“ → `latzug`. Bei Übungen ohne Gegenstück eine neue Übung anlegen (z. B. `beinbeugen-liegend`). Bei Unsicherheit nachfragen statt raten.
+4. **Kurzhanteln:** Gainsfire zeigt bei Kurzhantelübungen das Gewicht einer Hantel. Es wird unverändert übernommen (`load` = `perHand`).
+5. **Ignorieren:** „Workload“, „Leistungsindex“, Prozentwerte und die Diagramme. Die App berechnet so etwas selbst.
+6. Mehrere PDFs in **eine** Datei mit mehreren `sessions` packen, dazu alle vorkommenden Übungen in `exercises`.
+
+---
+
+## 9. Versionierung
+
+Diese Beschreibung gilt für `"version": 1`. Neue optionale Felder können dazukommen, ohne die Version zu erhöhen. Eine neue Version gibt es nur, wenn sich die Bedeutung vorhandener Felder ändert.

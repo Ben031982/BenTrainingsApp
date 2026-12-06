@@ -1,0 +1,366 @@
+// Pure data logic for the training app: no DOM, no storage.
+// The file format is described in DATENFORMAT_FITNESSCOACH.md (version 1).
+
+export const FORMAT = 'trainingsapp';
+export const VERSION = 1;
+export const DEFAULT_STEP = 2.5;
+export const EFFORTS = ['easy', 'ok', 'hard'];
+export const EFFORT_LABEL = { easy: 'locker', ok: 'passt', hard: 'am Limit' };
+const LOADS = ['total', 'perHand', 'bodyweightPlus'];
+
+// ---------- dates and numbers ----------
+
+const pad = (n) => String(n).padStart(2, '0');
+
+/** Local time as ISO 8601 with offset, e.g. 2026-12-08T17:32:00+01:00. */
+export function localISO(d = new Date()) {
+  const off = -d.getTimezoneOffset();
+  const a = Math.abs(off);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${off >= 0 ? '+' : '-'}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
+}
+
+/** Local calendar date, e.g. 2026-12-08. */
+export function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Calendar date of an ISO timestamp as written (its own local date). */
+export const dateOf = (iso) => String(iso).slice(0, 10);
+
+export const ms = (iso) => Date.parse(iso);
+
+export function addDays(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return localDate(new Date(y, m - 1, d + days));
+}
+
+export const roundKg = (x) => Math.round(x * 100) / 100;
+
+/** Parses "12,5" or "12.5"; returns NaN for anything else. */
+export function parseNum(v) {
+  if (typeof v === 'number') return v;
+  const s = String(v).trim().replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+// ---------- parsing and validation ----------
+
+/** Parses pasted text: tolerates a surrounding ```json fence and text around the object. */
+export function parseText(text) {
+  let s = String(text || '').trim();
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) s = fence[1].trim();
+  if (!s.startsWith('{')) {
+    const i = s.indexOf('{');
+    const j = s.lastIndexOf('}');
+    if (i >= 0 && j > i) s = s.slice(i, j + 1);
+  }
+  if (!s) return { ok: false, error: 'Es wurde nichts eingefügt.' };
+  try {
+    return { ok: true, value: JSON.parse(s) };
+  } catch (e) {
+    return { ok: false, error: `Kein gültiges JSON: ${e.message}` };
+  }
+}
+
+const isId = (v) => typeof v === 'string' && /^[a-z0-9-]+$/.test(v);
+const isStr = (v) => typeof v === 'string' && v.trim() !== '';
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isInt = (v) => Number.isInteger(v);
+const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isTs = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:\d{2}|Z)$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/**
+ * Checks a parsed file against format version 1.
+ * knownExerciseIds: exercises already in the app (references to them are accepted).
+ */
+export function validateFile(obj, knownExerciseIds = new Set()) {
+  const errors = [];
+  const err = (m) => { if (errors.length < 25) errors.push(m); };
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { ok: false, errors: ['Die Datei ist kein JSON-Objekt.'], data: null };
+  }
+  if (obj.format !== FORMAT) err('„format“ muss "trainingsapp" sein.');
+  if (obj.version !== VERSION) err(`„version“ ${JSON.stringify(obj.version)} wird nicht unterstützt (erwartet: 1).`);
+  const list = (v, name) => {
+    if (v == null) return [];
+    if (!Array.isArray(v)) { err(`„${name}“ muss eine Liste sein.`); return []; }
+    return v;
+  };
+  const exercises = list(obj.exercises, 'exercises');
+  const plans = list(obj.plans, 'plans');
+  const sessions = list(obj.sessions, 'sessions');
+  if (!exercises.length && !plans.length && !sessions.length) err('Die Datei enthält weder Übungen noch Pläne noch Trainings.');
+
+  const ids = new Set(knownExerciseIds);
+  const seenEx = new Set();
+  exercises.forEach((e, i) => {
+    const w = `Übung ${i + 1}${e && e.id ? ` (${e.id})` : ''}`;
+    if (!isId(e?.id)) err(`${w}: „id“ fehlt oder enthält andere Zeichen als a–z, 0–9 und -.`);
+    else if (seenEx.has(e.id)) err(`${w}: „id“ kommt doppelt vor.`);
+    if (!isStr(e?.name)) err(`${w}: „name“ fehlt.`);
+    if (!LOADS.includes(e?.load)) err(`${w}: „load“ muss total, perHand oder bodyweightPlus sein.`);
+    if (e?.stepKg != null && !(isNum(e.stepKg) && e.stepKg > 0)) err(`${w}: „stepKg“ muss eine Zahl > 0 sein.`);
+    if (e?.aliases != null && !Array.isArray(e.aliases)) err(`${w}: „aliases“ muss eine Liste sein.`);
+    if (isId(e?.id)) { ids.add(e.id); seenEx.add(e.id); }
+  });
+  const ref = (id, w) => { if (!ids.has(id)) err(`${w}: Übung „${id}“ fehlt im Katalog („exercises“).`); };
+
+  plans.forEach((p, i) => {
+    const w = `Plan „${p?.name || p?.id || i + 1}“`;
+    if (!isId(p?.id)) err(`${w}: „id“ fehlt oder ist ungültig.`);
+    if (!isStr(p?.name)) err(`${w}: „name“ fehlt.`);
+    if (!isDate(p?.startDate)) err(`${w}: „startDate“ muss JJJJ-MM-TT sein.`);
+    if (!['double', 'none'].includes(p?.progression)) err(`${w}: „progression“ muss double oder none sein.`);
+    if (!(isInt(p?.defaultRestSec) && p.defaultRestSec > 0)) err(`${w}: „defaultRestSec“ muss eine ganze Zahl > 0 sein.`);
+    if (p?.status != null && !['active', 'archived'].includes(p.status)) err(`${w}: „status“ muss active oder archived sein.`);
+    if (!Array.isArray(p?.days) || !p.days.length) { err(`${w}: „days“ fehlt oder ist leer.`); return; }
+    const dayIds = new Set();
+    p.days.forEach((d, j) => {
+      const wd = `${w}, ${d?.name || d?.id || `Tag ${j + 1}`}`;
+      if (!isStr(d?.id)) err(`${wd}: „id“ fehlt.`);
+      else if (dayIds.has(d.id)) err(`${wd}: „id“ kommt doppelt vor.`);
+      else dayIds.add(d.id);
+      if (!isStr(d?.name)) err(`${wd}: „name“ fehlt.`);
+      if (!Array.isArray(d?.exercises) || !d.exercises.length) { err(`${wd}: keine Übungen.`); return; }
+      d.exercises.forEach((x, k) => {
+        const wx = `${wd}, Übung ${k + 1}`;
+        ref(x?.exerciseId, wx);
+        if (!(isInt(x?.sets) && x.sets > 0)) err(`${wx}: „sets“ muss eine ganze Zahl > 0 sein.`);
+        if (!(isInt(x?.repsMin) && isInt(x?.repsMax) && x.repsMin > 0 && x.repsMax >= x.repsMin)) err(`${wx}: „repsMin“/„repsMax“ sind ungültig.`);
+        if (!(isNum(x?.weightKg) && x.weightKg >= 0)) err(`${wx}: „weightKg“ muss eine Zahl sein, z. B. 12.5.`);
+        if (x?.restSec != null && !(isInt(x.restSec) && x.restSec > 0)) err(`${wx}: „restSec“ muss eine ganze Zahl > 0 sein.`);
+      });
+    });
+  });
+
+  sessions.forEach((s, i) => {
+    const w = `Training ${s?.id || i + 1}`;
+    if (!isStr(s?.id)) err(`${w}: „id“ fehlt.`);
+    if (!['app', 'gainsfire'].includes(s?.source)) err(`${w}: „source“ muss app oder gainsfire sein.`);
+    if (!isTs(s?.startedAt)) err(`${w}: „startedAt“ ist kein gültiger Zeitpunkt.`);
+    if (s?.endedAt != null && !isTs(s.endedAt)) err(`${w}: „endedAt“ ist kein gültiger Zeitpunkt.`);
+    if (!isStr(s?.dayName)) err(`${w}: „dayName“ fehlt.`);
+    if (!Array.isArray(s?.exercises)) { err(`${w}: „exercises“ fehlt.`); return; }
+    s.exercises.forEach((x, k) => {
+      const wx = `${w}, Übung ${k + 1}`;
+      ref(x?.exerciseId, wx);
+      if (!Array.isArray(x?.sets)) { err(`${wx}: „sets“ fehlt.`); return; }
+      x.sets.forEach((st, m) => {
+        if (!(isNum(st?.weightKg) && st.weightKg >= 0 && isInt(st?.reps) && st.reps >= 0)) err(`${wx}, Satz ${m + 1}: „weightKg“ oder „reps“ ungültig.`);
+        if (st?.effort != null && !EFFORTS.includes(st.effort)) err(`${wx}, Satz ${m + 1}: „effort“ muss easy, ok oder hard sein.`);
+      });
+    });
+  });
+
+  return { ok: errors.length === 0, errors, data: { exercises, plans, sessions, source: obj.source } };
+}
+
+// ---------- import ----------
+
+const activePlans = (state) => Object.values(state.plans).filter((p) => p.status !== 'archived');
+
+/** What an import would change, for the preview. */
+export function planImport(state, data) {
+  const exAdded = [];
+  const exUpdated = [];
+  for (const e of data.exercises) (state.exercises[e.id] ? exUpdated : exAdded).push(e);
+  const plAdded = [];
+  const plReplaced = [];
+  for (const p of data.plans) (state.plans[p.id] ? plReplaced : plAdded).push(p);
+  const seen = new Set(Object.keys(state.sessions));
+  const seAdded = [];
+  let seDupes = 0;
+  for (const s of data.sessions) {
+    if (seen.has(s.id)) seDupes++;
+    else { seAdded.push(s); seen.add(s.id); }
+  }
+  const incoming = new Set(data.plans.map((p) => p.id));
+  const otherActive = activePlans(state).filter((p) => !incoming.has(p.id));
+  // exercises of the incoming plans that already have history (in the app or in this file)
+  const withHistory = new Set();
+  const hasHist = new Set();
+  for (const s of [...Object.values(state.sessions), ...seAdded]) for (const x of s.exercises) if (x.sets?.length) hasHist.add(x.exerciseId);
+  for (const p of data.plans) for (const d of p.days) for (const x of d.exercises) if (hasHist.has(x.exerciseId)) withHistory.add(x.exerciseId);
+  return { exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size };
+}
+
+/** Applies an import to the in-memory state. Returns the records to persist. */
+export function applyImport(state, data, { archiveOthers = false } = {}) {
+  const out = { exercises: [], plans: [], sessions: [] };
+  for (const e of data.exercises) {
+    const rec = { ...(state.exercises[e.id] || {}), ...e, aliases: e.aliases || [] };
+    state.exercises[e.id] = rec;
+    out.exercises.push(rec);
+  }
+  const preview = planImport(state, data);
+  if (archiveOthers && data.plans.length) {
+    for (const p of preview.otherActive) {
+      const rec = { ...p, status: 'archived' };
+      state.plans[p.id] = rec;
+      out.plans.push(rec);
+    }
+  }
+  for (const p of data.plans) {
+    const rec = { ...p, status: p.status || 'active' };
+    state.plans[p.id] = rec;
+    out.plans.push(rec);
+  }
+  for (const s of preview.seAdded) {
+    const rec = {
+      ...s,
+      exercises: s.exercises.map((x) => ({ ...x, name: x.name || state.exercises[x.exerciseId]?.name || x.exerciseId })),
+    };
+    state.sessions[s.id] = rec;
+    out.sessions.push(rec);
+  }
+  return out;
+}
+
+// ---------- history and suggestions ----------
+
+export const sortedSessions = (state) => Object.values(state.sessions).sort((a, b) => ms(b.startedAt) - ms(a.startedAt));
+
+/** All entries of one exercise, newest first: [{ session, entry }]. */
+export function exerciseHistory(sessionsDesc, exerciseId) {
+  const out = [];
+  for (const s of sessionsDesc) {
+    for (const x of s.exercises) if (x.exerciseId === exerciseId && x.sets?.length) out.push({ session: s, entry: x });
+  }
+  return out;
+}
+
+/** Most recent session of a plan day; falls back to the same day name in another plan package. */
+export function lastDaySession(plan, day, sessionsDesc) {
+  return sessionsDesc.find((s) => s.planId === plan.id && s.dayId === day.id)
+    || sessionsDesc.find((s) => s.source === 'app' && s.dayName === day.name)
+    || null;
+}
+
+/** The day that would come next in rotation (only a suggestion). */
+export function suggestedDayId(plan, sessionsDesc) {
+  const names = new Set(plan.days.map((d) => d.name));
+  const last = sessionsDesc.find((s) => s.planId === plan.id && plan.days.some((d) => d.id === s.dayId))
+    || sessionsDesc.find((s) => s.source === 'app' && names.has(s.dayName));
+  if (!last) return plan.days[0].id;
+  const i = last.planId === plan.id ? plan.days.findIndex((d) => d.id === last.dayId) : plan.days.findIndex((d) => d.name === last.dayName);
+  return plan.days[(i + 1) % plan.days.length].id;
+}
+
+const sincePlanStart = (plan, hist) => hist.find((h) => dateOf(h.session.startedAt) >= plan.startDate) || null;
+
+/** Pre-filled sets: last values since the plan started, otherwise the plan target. */
+export function prefillSets(target, plan, hist) {
+  const since = sincePlanStart(plan, hist);
+  const rows = [];
+  for (let i = 0; i < target.sets; i++) {
+    if (since) {
+      const s = since.entry.sets[Math.min(i, since.entry.sets.length - 1)];
+      rows.push({ weightKg: s.weightKg, reps: s.reps });
+    } else {
+      rows.push({ weightKg: target.weightKg, reps: target.repsMin });
+    }
+  }
+  return rows;
+}
+
+/** Double progression: all target sets reached repsMax last time → suggest +step. */
+export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
+  if (plan.progression !== 'double') return null;
+  const since = sincePlanStart(plan, hist);
+  if (!since) return null;
+  const sets = since.entry.sets;
+  if (sets.length < target.sets) return null;
+  const first = sets.slice(0, target.sets);
+  if (!first.every((s) => s.reps >= target.repsMax)) return null;
+  const from = Math.max(...first.map((s) => s.weightKg));
+  return { fromKg: from, toKg: roundKg(from + step), reps: target.repsMin, repsMax: target.repsMax };
+}
+
+// ---------- sessions ----------
+
+export function newSessionId(state, d = new Date()) {
+  const base = `s-${localDate(d)}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  let id = base;
+  for (let n = 2; state.sessions[id]; n++) id = `${base}-${n}`;
+  return id;
+}
+
+/** Turns the in-progress training into a session record (only done sets). */
+export function finishSession(active, endedAt = localISO()) {
+  return {
+    id: active.id,
+    source: 'app',
+    planId: active.planId,
+    dayId: active.dayId,
+    dayName: active.dayName,
+    startedAt: active.startedAt,
+    endedAt,
+    note: active.note || '',
+    exercises: active.exercises
+      .map((x) => {
+        const sets = x.rows.filter((r) => r.done).map((r) => {
+          const s = { weightKg: r.weightKg, reps: r.reps };
+          if (r.effort) s.effort = r.effort;
+          if (r.at) s.at = r.at;
+          return s;
+        });
+        const e = { exerciseId: x.exerciseId, name: x.name, target: x.target, sets, note: x.note || '' };
+        if (x.skipped && !sets.length) e.skipped = true;
+        return e;
+      })
+      .filter((e) => e.sets.length || e.skipped || e.note),
+  };
+}
+
+/** Numbers for the finish screen. */
+export function sessionSummary(session, previousSessionsDesc) {
+  let sets = 0;
+  let hard = 0;
+  const increases = [];
+  for (const x of session.exercises) {
+    sets += x.sets.length;
+    hard += x.sets.filter((s) => s.effort === 'hard').length;
+    if (!x.sets.length) continue;
+    const prev = exerciseHistory(previousSessionsDesc.filter((s) => s.id !== session.id && ms(s.startedAt) < ms(session.startedAt)), x.exerciseId)[0];
+    if (!prev) continue;
+    const before = Math.max(...prev.entry.sets.map((s) => s.weightKg));
+    const now = Math.max(...x.sets.map((s) => s.weightKg));
+    if (now > before) increases.push({ name: x.name, from: before, to: now });
+  }
+  const minutes = session.endedAt ? Math.max(1, Math.round((ms(session.endedAt) - ms(session.startedAt)) / 60000)) : null;
+  return { sets, hard, increases, minutes, skipped: session.exercises.filter((x) => x.skipped).map((x) => x.name) };
+}
+
+// ---------- export ----------
+
+/**
+ * Builds an export file.
+ * opts.from: only sessions on/after this date; opts.sessionIds: only these; opts.full: everything (backup).
+ */
+export function buildExport(state, opts = {}) {
+  let sessions = Object.values(state.sessions).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+  if (opts.sessionIds) sessions = sessions.filter((s) => opts.sessionIds.includes(s.id));
+  else if (opts.from) sessions = sessions.filter((s) => dateOf(s.startedAt) >= opts.from);
+  const usedPlans = new Set(sessions.map((s) => s.planId).filter(Boolean));
+  const plans = opts.full
+    ? Object.values(state.plans)
+    : Object.values(state.plans).filter((p) => p.status !== 'archived' || usedPlans.has(p.id));
+  const usedEx = new Set();
+  for (const s of sessions) for (const x of s.exercises) usedEx.add(x.exerciseId);
+  for (const p of plans) for (const d of p.days) for (const x of d.exercises) usedEx.add(x.exerciseId);
+  const exercises = Object.values(state.exercises).filter((e) => opts.full || usedEx.has(e.id));
+  const file = {
+    format: FORMAT,
+    version: VERSION,
+    exportedAt: localISO(opts.now || new Date()),
+    source: 'app',
+  };
+  if (!opts.full && sessions.length) {
+    file.range = { from: opts.from || dateOf(sessions[0].startedAt), to: dateOf(sessions[sessions.length - 1].startedAt) };
+  }
+  file.exercises = exercises;
+  file.plans = plans;
+  file.sessions = sessions;
+  return file;
+}

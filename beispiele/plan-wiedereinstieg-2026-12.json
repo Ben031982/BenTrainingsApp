@@ -1,0 +1,65 @@
+{
+  "format": "trainingsapp",
+  "version": 1,
+  "exportedAt": "2026-12-06T10:00:00+01:00",
+  "source": "fitnesscoach",
+  "exercises": [
+    { "id": "bankdruecken-geraet", "name": "Bankdrücken Gerät", "load": "total", "aliases": ["Bankdrücken - Trainingsgerät"] },
+    { "id": "beinpresse", "name": "Beinpresse", "load": "total", "aliases": [] },
+    { "id": "latzug", "name": "Latzug", "load": "total", "aliases": ["Latziehen zur Brust"] },
+    { "id": "beinbeugen-sitzend", "name": "Beinbeugen sitzend", "load": "total", "aliases": ["Beinbeugen - Beincurls, sitzend"] },
+    { "id": "seitheben-maschine", "name": "Seitheben Maschine", "load": "total", "aliases": ["Seitheben - Maschine"] },
+    { "id": "trizeps-maschine", "name": "Trizeps Maschine", "load": "total", "aliases": ["Trizepsdrücken an der Maschine"] },
+    { "id": "bizepscurls-kh", "name": "Bizepscurls KH", "load": "perHand", "aliases": [] },
+    { "id": "hyperextensions", "name": "Hyperextensions", "load": "total", "aliases": ["Hyperextensions - Maschine"] },
+    { "id": "schraegbank-kh", "name": "Schrägbank KH", "load": "perHand", "aliases": ["Schrägbankdrücken mit Kurzhanteln"] },
+    { "id": "rudern-seilzug-eng", "name": "Rudern Seilzug eng", "load": "total", "aliases": ["Rudern am Seilzug, enger Griff"] },
+    { "id": "kh-kniebeugen", "name": "KH-Kniebeugen", "load": "perHand", "aliases": ["Kniebeugen mit Kurzhanteln"] },
+    { "id": "schulterdruecken-maschine", "name": "Schulterdrücken Maschine", "load": "total", "aliases": ["Schulterdrücken - Maschine"] },
+    { "id": "beinstrecken", "name": "Beinstrecken", "load": "total", "aliases": [] },
+    { "id": "scott-curls", "name": "Scott Curls", "load": "total", "aliases": ["Scott Curls - Trainingsgerät"] },
+    { "id": "trizeps-seil", "name": "Trizeps Seil", "load": "total", "aliases": [] },
+    { "id": "crunch-geraet", "name": "Crunch Gerät", "load": "total", "aliases": ["Crunch am Gerät"] }
+  ],
+  "plans": [
+    {
+      "id": "plan-2026-12-wiedereinstieg",
+      "name": "Wiedereinstieg Dez 2026",
+      "createdAt": "2026-12-06T10:00:00+01:00",
+      "startDate": "2026-12-06",
+      "progression": "double",
+      "defaultRestSec": 90,
+      "note": "Wiedereinstieg nach 4 Wochen Pause. Doppelprogression: erst Wiederholungen bis zum oberen Ende steigern, dann Gewicht erhöhen.",
+      "days": [
+        {
+          "id": "A",
+          "name": "Plan A",
+          "exercises": [
+            { "exerciseId": "bankdruecken-geraet", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 31 },
+            { "exerciseId": "beinpresse", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 100 },
+            { "exerciseId": "latzug", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 45 },
+            { "exerciseId": "beinbeugen-sitzend", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 32 },
+            { "exerciseId": "seitheben-maschine", "sets": 2, "repsMin": 10, "repsMax": 15, "weightKg": 23 },
+            { "exerciseId": "trizeps-maschine", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 27 },
+            { "exerciseId": "bizepscurls-kh", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 10 },
+            { "exerciseId": "hyperextensions", "sets": 2, "repsMin": 10, "repsMax": 15, "weightKg": 55 }
+          ]
+        },
+        {
+          "id": "B",
+          "name": "Plan B",
+          "exercises": [
+            { "exerciseId": "schraegbank-kh", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 12.5 },
+            { "exerciseId": "rudern-seilzug-eng", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 20, "note": "Planziel 30 kg, Empfehlung: Start bei 20 kg" },
+            { "exerciseId": "kh-kniebeugen", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 12.5 },
+            { "exerciseId": "schulterdruecken-maschine", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 17.5 },
+            { "exerciseId": "beinstrecken", "sets": 2, "repsMin": 10, "repsMax": 15, "weightKg": 35 },
+            { "exerciseId": "scott-curls", "sets": 3, "repsMin": 8, "repsMax": 12, "weightKg": 27 },
+            { "exerciseId": "trizeps-seil", "sets": 3, "repsMin": 10, "repsMax": 15, "weightKg": 20 },
+            { "exerciseId": "crunch-geraet", "sets": 2, "repsMin": 10, "repsMax": 15, "weightKg": 25 }
+          ]
+        }
+      ]
+    }
+  ]
+}
