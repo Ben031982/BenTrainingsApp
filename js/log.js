@@ -3,7 +3,7 @@
 import { setMeta } from './db.js';
 import { localISO } from './model.js';
 
-export const APP_VERSION = '1.2';
+export const APP_VERSION = '1.3';
 const MAX = 300;
 let entries = [];
 let timer = null;
@@ -51,7 +51,7 @@ export async function clearLog() {
 
 export function logText() {
   const head = [
-    `Training ${APP_VERSION} · Protokoll vom ${localISO()}`,
+    `Bens FitnessApp ${APP_VERSION} · Protokoll vom ${localISO()}`,
     `Gerät: ${navigator.userAgent}`,
     `Als App gestartet: ${isStandalone() ? 'ja' : 'nein'}`,
     '',

@@ -12,6 +12,7 @@ const S = {
   pasteText: '', importDraft: null, showLog: false, persisted: null,
   modal: null, toast: null,
   planEdit: null,        // { planId, dayId, day (draft copy), open }
+  updateReady: false,    // a new version took over in the background; reload to use it
 };
 const $app = document.getElementById('app');
 
@@ -72,6 +73,8 @@ const I = {
   data: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg>',
   more: '<svg width="22" height="22" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="15.5" cy="10" r="1.8"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
+  // flame logo; js/app.js and the PNG icons (rendered from the same geometry) must match
+  flame: '<svg class="logo" viewBox="14 2 36 52" aria-hidden="true"><path fill="#ff6a2b" d="M33 4c2 10 15 16 15 32a16 16 0 0 1-32 0c0-8 4.5-12.5 8-16 0 6 2 9 6 10-1-10 1-18 3-26z"/><path fill="#ffb18a" d="M32 24C33.5 30 40 33 40 41A8 8 0 0 1 24 41C24 37 26 34 28 32.5C28 35 29.5 36.5 31 37C30.5 33 31 28 32 24Z"/></svg>',
   bell: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg>',
 };
 
@@ -717,7 +720,11 @@ function renderMore() {
       ${S.persisted === true ? 'Dauerhafter Speicher ist aktiv.' : 'Die Daten liegen nur auf diesem Gerät. Wird die App vom Home-Bildschirm gelöscht, sind sie weg: regelmäßig sichern.'}</span>
       <button class="btn danger" data-act="wipe">Alle Daten löschen</button>
     </section>
-    <p class="m small center">Training ${APP_VERSION}${isStandalone() ? '' : ' · im Browser geöffnet'}</p>`;
+    <section class="card stackc"><b>Version ${APP_VERSION}</b>
+      <span class="m small">Neue Versionen lädt die App von selbst. Fehlt eine, lädt dieser Knopf sie sofort. Pläne und Trainings bleiben dabei erhalten.</span>
+      <button class="btn" data-act="checkupdate">Nach Update suchen</button>
+    </section>
+    <p class="m small center">Bens FitnessApp ${APP_VERSION}${isStandalone() ? '' : ' · im Browser geöffnet'}</p>`;
 }
 
 // ---------- render ----------
@@ -735,8 +742,10 @@ function render() {
     body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="plans">Zu den Plänen</button></div>`;
   }
   const tabView = { exercise: 'history', session: 'history', finish: 'plans' }[S.view] || S.view;
+  const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
+  const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
   const tabs = S.view === 'training' || S.view === 'planedit' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
-  $app.innerHTML = `<main class="view v-${S.view}">${body}</main>${tabs}${renderRest()}${renderModal()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderModal()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
 }
 
@@ -763,6 +772,9 @@ function tick() {
 }
 
 // ---------- actions ----------
+
+/** The app's own files (same list as SHELL in sw.js), refreshed by "Nach Update suchen". */
+const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/log.js'];
 
 const ACT = {
   go({ v }) { S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
@@ -1009,6 +1021,30 @@ const ACT = {
       } }, { label: 'Abbrechen' }],
     });
   },
+  reload() { log('info', 'Neu geladen für neue Version'); window.location.reload(); },
+  async checkupdate() {
+    let remote;
+    try {
+      const txt = await fetch(`js/log.js?t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.text());
+      remote = txt.match(/APP_VERSION = '([^']+)'/)?.[1];
+    } catch {
+      return toast('Keine Verbindung zum Server');
+    }
+    if (!remote) return toast('Version auf dem Server nicht lesbar');
+    if (remote === APP_VERSION) return toast(`Du hast die neueste Version (${APP_VERSION})`);
+    if (S.active) await saveActive();
+    log('info', 'Update erzwungen', { from: APP_VERSION, to: remote });
+    toast(`Lade Version ${remote} …`);
+    // only the app's file cache is cleared; plans, trainings and settings live in IndexedDB
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update();
+      for (const k of await caches.keys()) await caches.delete(k);
+      // also refresh the browser's own HTTP cache, which otherwise may hand out the old files again
+      await Promise.all(APP_FILES.map((u) => fetch(u, { cache: 'reload' })));
+    } catch (e) { log('warn', 'Update: Dateien neu laden fehlgeschlagen', { msg: e.message }); }
+    window.location.reload();
+  },
   testshortcut() { log('info', 'Kurzbefehl-Test'); window.location.href = shortcutUrl(settings().shortcut, 10); },
   togglelog() { S.showLog = !S.showLog; render(); },
   copylog() { copyText(logText(), 'Protokoll kopiert'); },
@@ -1157,7 +1193,17 @@ async function boot() {
   render();
   setInterval(tick, 250);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('./sw.js').catch((e) => log('warn', 'Service Worker nicht registriert', { msg: e.message }));
+    // a new worker takes over right after installing (skipWaiting); offer a reload instead of reloading mid-use
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || S.updateReady) return;
+      S.updateReady = true;
+      log('info', 'Neue Version bereit');
+      render();
+    });
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); }))
+      .catch((e) => log('warn', 'Service Worker nicht registriert', { msg: e.message }));
   }
 }
 

@@ -1,6 +1,7 @@
 // Service worker: serves the app shell from cache so the app works offline in the gym.
 // Bump CACHE on every release; the new version is fetched in the background and used on the next start.
-const CACHE = 'training-v4';
+// All network requests bypass the HTTP cache (iOS kept serving old files from it), so updates arrive reliably.
+const CACHE = 'training-v5';
 const SHELL = [
   './',
   './index.html',
@@ -17,7 +18,11 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -30,18 +35,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // no-store: the app's update check, which must see the server's files, not the cache
+  if (req.method !== 'GET' || req.cache === 'no-store' || new URL(req.url).origin !== self.location.origin) return;
   const key = req.mode === 'navigate' ? './index.html' : req;
-  event.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(key, { ignoreSearch: true });
-      const update = fetch(req)
-        .then((res) => {
-          if (res.ok) cache.put(key, res.clone());
-          return res;
-        })
-        .catch(() => cached);
-      return cached || update;
-    })
-  );
+  const work = caches.open(CACHE).then(async (cache) => {
+    const cached = await cache.match(key, { ignoreSearch: true });
+    const update = fetch(req.mode === 'navigate' ? './index.html' : req.url, { cache: 'no-cache' })
+      .then(async (res) => {
+        if (res.ok) await cache.put(key, res.clone());
+        return res;
+      })
+      .catch(() => cached);
+    return { cached, update };
+  });
+  event.respondWith(work.then(({ cached, update }) => cached || update));
+  // keep the worker alive until the background refresh is stored; iOS stops idle workers quickly
+  event.waitUntil(work.then(({ update }) => update));
 });

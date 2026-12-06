@@ -52,7 +52,8 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 5. **Verlauf je Übung:** Gewichtskurve über die Zeit (Gainsfire-Daten grau, dann der neue Plan), Liste aller Trainings mit Sätzen, Bestwert.
 6. **Ausdauer (ab Version 1.2):** Das Laufband hat statt Sätzen eine Karte mit Dauer, Steigung und Tempo, ohne Pausentimer. Die Bewertung bezieht sich auf die Atmung (locker = singen geht, passt = reden geht, singen nicht, am Limit = reden fällt schwer). Im Verlauf stehen die Gesamtminuten und die Liste der Trainings.
 7. **Daten:** Plan einfügen, Export für Fitnesscoach, Komplettsicherung und Wiederherstellung, Erinnerung an die Sicherung.
-8. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
+8. **Kopfleiste (ab Version 1.3):** Auf den Hauptseiten steht oben das Flammen-Logo mit „Bens FitnessApp“, im Training nicht. Auf dem Home-Bildschirm heißt die App „Bens Fitness“.
+9. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
 
 **Bewusst nicht in Version 1:** Übungen im Plan hinzufügen, entfernen oder umsortieren (das macht der Fitnesscoach), Wochenzyklen, Supersätze, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
 
@@ -83,7 +84,7 @@ Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder
 2. Repository → Settings → Pages → „Deploy from a branch“, Branch `main`, Ordner `/` (root).
 3. Nach ca. 1 Minute läuft die App unter `https://<dein-name>.github.io/trainings-app/`, HTTPS ist automatisch dabei.
 4. Auf dem iPhone: Adresse in **Safari** öffnen → Teilen → „Zum Home-Bildschirm“. Ab dann startet sie als eigene App ohne Browserleiste.
-5. Updates: Änderungen pushen, die App lädt sie beim nächsten Start.
+5. Updates: Änderungen pushen, die App lädt sie im Hintergrund am Dateizwischenspeicher von iOS vorbei und zeigt dann „Neue Version bereit · Neu laden“ (ab Version 1.3). Unter „Mehr“ → „Nach Update suchen“ lässt sich ein Update sofort holen; Pläne und Trainings bleiben dabei erhalten. Ein neues App-Symbol übernimmt iOS nur bei Neuinstallation (vorher sichern, danach Sicherung einspielen).
 
 Alternative, falls der Code doch privat sein soll: **Cloudflare Pages** (kostenlos, privates Repository möglich). Für Option C (Push) wäre Cloudflare ohnehin der passende Ort.
 

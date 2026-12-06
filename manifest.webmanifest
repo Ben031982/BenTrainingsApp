@@ -1,6 +1,6 @@
 {
-  "name": "Training",
-  "short_name": "Training",
+  "name": "Bens FitnessApp",
+  "short_name": "Bens Fitness",
   "description": "Trainingspläne abhaken, Pausen timen, Verlauf sehen.",
   "lang": "de",
   "start_url": "./",
