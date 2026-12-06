@@ -3,7 +3,7 @@
 import { setMeta } from './db.js';
 import { localISO } from './model.js';
 
-export const APP_VERSION = '1.3';
+export const APP_VERSION = '1.3.1';
 const MAX = 300;
 let entries = [];
 let timer = null;
