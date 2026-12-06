@@ -160,6 +160,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `weightKg` | ja | Zielgewicht (Bedeutung nach `load` der Übung) |
 | `restSec` | nein | Abweichende Satzpause für diese Übung |
 | `note` | nein | Hinweis, der beim Training über der Übung steht |
+| `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan `weightKg`, `repsMin` oder `repsMax` dieser Übung geändert hat. Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
 
 ---
 
@@ -247,19 +248,22 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - Gibt es seit `startDate` des Planpakets, zu dem der gewählte Tag gehört, schon ein Training dieser Übung, nimmt die App die Werte vom letzten Mal, Satz für Satz.
 - Sonst nimmt sie das Zielgewicht aus dem Plan und `repsMin`.
 - Ein neuer Plan mit niedrigeren Gewichten (z. B. nach einer Pause) gewinnt also gegen alte, höhere Werte.
+- **Geänderte Zielwerte gewinnen einmal.** Wurden `weightKg`, `repsMin` oder `repsMax` einer Übung nach ihrem letzten Training geändert (`changedAt`), nimmt die App beim nächsten Training die neuen Planwerte. Danach füllt sie wieder die Werte vom letzten Mal vor. Eine Änderung nur an `sets` zählt nicht als Zieländerung.
 
 **Doppelprogression** (`"progression": "double"`). Ziel: erst die Wiederholungen steigern, dann das Gewicht.
 - Hat Ben beim letzten Mal **in allen Zielsätzen `repsMax` erreicht**, zeigt die App: „Ziel erreicht – heute +2,5 kg?“ (Sprung = `stepKg` der Übung). Ben übernimmt den Vorschlag mit einem Tipp oder ignoriert ihn.
-- Die App ändert den Plan dabei **nicht**. Das Zielgewicht im Plan bleibt, bis der Fitnesscoach einen neuen Plan schreibt. Für die Auswertung zählen die Sätze in `sessions`.
+- Die App ändert den Plan dabei **nicht**. Das Zielgewicht im Plan bleibt, bis der Fitnesscoach oder Ben es ändert. Für die Auswertung zählen die Sätze in `sessions`.
 
-**Pausen.** Nach jedem abgehakten Satz startet der Pausentimer mit `restSec` der Übung, sonst `defaultRestSec` des Plans.
+**Plan in der App ändern.** Ben kann je Trainingstag Gewicht, Sätze und Wiederholungsbereich jeder Übung selbst ändern. Der geänderte Plan steht im nächsten Export unter `plans`, geänderte Übungen mit `changedAt`. Prüfe beim Auswerten also immer die Planwerte im Export, nicht nur den zuletzt von dir erzeugten Plan.
+
+**Pausen.** Nach jedem abgehakten Satz startet der Pausentimer mit `restSec` der Übung, sonst `defaultRestSec` des Plans. Nach dem letzten Satz einer Übung startet keine Pause, weil der Gerätewechsel ohnehin Zeit braucht. Die echten Pausen stehen weiter in den `at`-Zeitpunkten.
 
 ---
 
 ## 7. Import-Regeln der App
 
 - **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`.
-- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete ins Archiv sollen. Gibt es die `id` schon, fragt die App, ob das Paket ersetzt werden soll.
+- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete ins Archiv sollen. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
 - Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
 
@@ -280,7 +284,14 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
    - Sag Ben unter dem Codeblock, ab wann er das nächste Paket anfordern soll.
    - Die Übungs-IDs bleiben über alle Phasen gleich, damit der Verlauf durchläuft. Beim Import des nächsten Pakets schiebt Ben das alte ins Archiv.
 
-### 8.2 Export auswerten
+### 8.2 Bestehenden Plan anpassen (z. B. Gewichte nach einem Training)
+
+1. Nimm das Planpaket aus dem **letzten App-Export** als Grundlage, nicht deinen alten Plan. Ben kann Werte in der App geändert haben.
+2. **Gleiche Plan-`id`, gleiche `days[].id`, gleiches `startDate`.** Dann ersetzt die App das Paket, statt ein zweites anzulegen, und der Verlauf läuft weiter. Eine neue `id` nur für eine neue Phase (siehe 8.1, Punkt 7).
+3. Nur die Zahlenfelder ändern, die sich ändern sollen. Die App erkennt selbst, welche Übungen neue Zielwerte haben, und füllt beim nächsten Training genau diese neu vor.
+4. Ausgabe wie in 8.1, Punkt 4. Unter dem Codeblock die Änderungen als kurze Liste nennen („Beinpresse 100 → 105 kg“).
+
+### 8.3 Export auswerten
 
 Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Sinnvolle Auswertungen:
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
@@ -289,7 +300,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - Trainingshäufigkeit (Abstand zwischen `startedAt`), ausgelassene Übungen (`skipped`), Notizen
 - echte Pausen aus den `at`-Zeitpunkten
 
-### 8.3 Gainsfire-PDF umwandeln
+### 8.4 Gainsfire-PDF umwandeln
 
 Gainsfire exportiert pro Training einen PDF-Bericht („Dein Training am …“). So wird daraus eine Importdatei:
 

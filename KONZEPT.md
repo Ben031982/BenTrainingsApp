@@ -29,7 +29,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 
 - **Plan rein:** In der Claude-App den JSON-Codeblock kopieren → in der Trainings-App „Plan einfügen“. Alternativ als Datei in „Dateien“ speichern und auswählen. Die App zeigt vor dem Übernehmen eine Vorschau (Name, Tage, Übungen, was sich ändert).
 - **Daten raus:** „Export für Fitnesscoach“ mit Zeitraum (4 Wochen / 3 Monate / alles). Das Teilen-Menü von iOS schickt die Datei direkt an die Claude-App. Alternativ in die Zwischenablage kopieren.
-- **Gainsfire:** Gainsfire liefert pro Training ein PDF. Die App liest keine PDFs. Stattdessen lädst du die PDFs in den Fitnesscoach, er wandelt sie nach Abschnitt 8.3 der Formatbeschreibung um, und du importierst die Datei einmalig. Die Gainsfire-Namen werden über `aliases` den neuen Übungen zugeordnet, damit z. B. „Latziehen zur Brust“ im Verlauf von „Latzug“ auftaucht.
+- **Gainsfire:** Gainsfire liefert pro Training ein PDF. Die App liest keine PDFs. Stattdessen lädst du die PDFs in den Fitnesscoach, er wandelt sie nach Abschnitt 8.4 der Formatbeschreibung um, und du importierst die Datei einmalig. Die Gainsfire-Namen werden über `aliases` den neuen Übungen zugeordnet, damit z. B. „Latziehen zur Brust“ im Verlauf von „Latzug“ auftaucht.
 
 ## Begriffe
 
@@ -38,12 +38,12 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 
 ## Funktionen in Version 1
 
-1. **Planübersicht:** alle aktiven Pläne als Karten mit Name, Anzahl Übungen, den ersten Übungen und „zuletzt trainiert“. Du wählst jedes Mal selbst, welchen Plan du heute machst. Der Plan, der im Wechsel dran wäre, ist nur als „Vorschlag“ markiert. Pläne aus einem Import stehen als Gruppe zusammen (z. B. „Wiedereinstieg Dez 2026“ mit Plan A und B). Ältere Gruppen kommen ins Archiv, ihr Verlauf bleibt erhalten. So bleibt die Übersicht auch bei vielen gespeicherten Plänen kurz. Aus dem Archiv lässt sich ein Plan jederzeit zurückholen.
+1. **Planübersicht:** alle aktiven Pläne als Karten mit Name, Anzahl Übungen, den ersten Übungen und „zuletzt trainiert“. Du wählst jedes Mal selbst, welchen Plan du heute machst. Der Plan, der im Wechsel dran wäre, ist nur als „Vorschlag“ markiert. Pläne aus einem Import stehen als Gruppe zusammen (z. B. „Wiedereinstieg Dez 2026“ mit Plan A und B). Ältere Gruppen kommen ins Archiv, ihr Verlauf bleibt erhalten. So bleibt die Übersicht auch bei vielen gespeicherten Plänen kurz. Aus dem Archiv lässt sich ein Plan jederzeit zurückholen. Über „Gewichte und Wdh. ändern“ passt du Gewicht, Sätze und Wiederholungsbereich je Übung selbst an (ab Version 1.1). Die neuen Werte gelten ab dem nächsten Training.
 2. **Training:**
    - eine Übung pro Bildschirm: Ziel (z. B. 3 × 8–12 · 31 kg) und „Letztes Mal“ mit Datum und allen Sätzen
    - Sätze vorausgefüllt (Regeln: Formatbeschreibung Abschnitt 6), Gewicht und Wiederholungen mit +/– oder per Ziffernfeld änderbar
-   - Haken setzen → Satz gespeichert, Pausentimer startet
-   - optional nach dem Haken: „locker / passt / am Limit“ antippen
+   - Haken setzen → Satz gespeichert, Pausentimer startet. Nach dem letzten Satz einer Übung startet keine Pause (Gerätewechsel)
+   - optional: „locker / passt / am Limit“ antippen, direkt oben im Pausenfenster, ohne die Pause zu unterbrechen
    - Doppelprogression-Hinweis „Ziel erreicht – heute +2,5 kg?“ mit Übernehmen-Taste
    - Satz hinzufügen, Übung überspringen, Reihenfolge frei (z. B. wenn ein Gerät belegt ist), Notiz zur Übung
    - Training übersteht App-Wechsel und Sperren: Jeder Haken wird sofort gespeichert
@@ -53,7 +53,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 6. **Daten:** Plan einfügen, Export für Fitnesscoach, Komplettsicherung und Wiederherstellung, Erinnerung an die Sicherung.
 7. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
 
-**Bewusst nicht in Version 1:** Plan am Handy bearbeiten (nur Notizen und Gewichtssprung je Gerät), Wochenzyklen, Supersätze, Zeitübungen, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
+**Bewusst nicht in Version 1:** Übungen im Plan hinzufügen, entfernen oder umsortieren (das macht der Fitnesscoach), Wochenzyklen, Supersätze, Zeitübungen, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
 
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 

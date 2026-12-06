@@ -11,6 +11,7 @@ const S = {
   histTab: 'ex', open: {}, exportRange: '4w',
   pasteText: '', importDraft: null, showLog: false, persisted: null,
   modal: null, toast: null,
+  planEdit: null,        // { planId, dayId, day (draft copy), open }
 };
 const $app = document.getElementById('app');
 
@@ -202,9 +203,10 @@ function renderPlans() {
         <div class="ah"><b class="pn">${esc(d.name)}</b>${side}</div>
         <span class="m small">${plural(d.exercises.length, 'Übung', 'Übungen')} · ${nSets} Sätze · ${last ? `zuletzt ${fmtDay(last.startedAt)}` : 'noch nicht trainiert'}</span>
         ${open
-          ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>
-             <button class="linklike small" data-act="toggle" data-k="${esc(key)}">Weniger anzeigen</button>`
+          ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>`
           : `<button class="ex" data-act="toggle" data-k="${esc(key)}" aria-label="Übungen anzeigen">${esc(d.exercises.map((x) => exName(x.exerciseId)).join(', '))}</button>`}
+        <div class="cardlinks"><button class="linklike small" data-act="toggle" data-k="${esc(key)}">${open ? 'Weniger anzeigen' : 'Alle Übungen'}</button>
+          <button class="linklike small" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Gewichte und Wdh. ändern</button></div>
         <button class="btn ${isSug ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>
       </article>`;
     }
@@ -213,6 +215,73 @@ function renderPlans() {
   if (archived) h += `<button class="card linkrow" data-act="go" data-v="more"><span><b>Archiv</b> <span class="m">· ${plural(archived, 'älteres Paket', 'ältere Pakete')}</span></span><span class="m">›</span></button>`;
   h += backupReminder();
   return h;
+}
+
+// ---------- views: edit plan targets ----------
+
+const PE_FIELDS = [['weightKg', 'kg', 'decimal'], ['sets', 'Sätze', 'numeric'], ['repsMin', 'Wdh. von', 'numeric'], ['repsMax', 'Wdh. bis', 'numeric']];
+const peOrig = () => S.plans[S.planEdit.planId]?.days.find((d) => d.id === S.planEdit.dayId);
+const peChanged = (x, o) => !o || ['sets', 'repsMin', 'repsMax', 'weightKg'].some((k) => x[k] !== o[k]);
+const peDirty = () => { const o = peOrig(); return S.planEdit.day.exercises.some((x, i) => peChanged(x, o?.exercises[i])); };
+
+function pstepper(i, f, value, unit, mode) {
+  return `<div class="step">
+    <button data-act="pdec" data-i="${i}" data-f="${f}" aria-label="${unit} weniger">–</button>
+    <label><input class="num" data-change="pnum" data-i="${i}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${f === 'weightKg' ? esc(kg(value)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
+    <button data-act="pinc" data-i="${i}" data-f="${f}" aria-label="${unit} mehr">+</button>
+  </div>`;
+}
+
+function renderPlanEdit() {
+  const pe = S.planEdit;
+  const plan = S.plans[pe?.planId];
+  const orig = pe && peOrig();
+  if (!orig) { S.view = 'plans'; return renderPlans(); }
+  let h = `<button class="linklike acc back" data-act="pecancel">‹ Pläne</button>
+    <header class="ah"><h1 class="h1s">${esc(pe.day.name)} ändern</h1><span class="m small">${esc(plan.name)}</span></header>
+    <p class="m small pe-info">Neue Werte gelten ab dem nächsten Training. Danach füllt die App wieder deine Werte vom letzten Mal vor.${S.active?.planId === plan.id && S.active?.dayId === pe.dayId ? ' Das laufende Training bleibt, wie es ist.' : ''}</p>`;
+  pe.day.exercises.forEach((x, i) => {
+    const open = pe.open === i;
+    const changed = peChanged(x, orig.exercises[i]);
+    h += `<article class="card pe ${open ? 'on' : ''}">
+      <button class="pehead" data-act="peopen" data-i="${i}" aria-expanded="${open}">
+        <span><b>${esc(exName(x.exerciseId))}</b>${changed ? ' <span class="tag warn">geändert</span>' : ''}<br><span class="m small">${esc(targetText(x, x.exerciseId))}</span></span>
+        <span class="m">${open ? '⌃' : '⌄'}</span></button>
+      ${open ? `<div class="pegrid">${PE_FIELDS.map(([f, unit, mode]) => pstepper(i, f, x[f], f === 'weightKg' && perHand(x.exerciseId) ? 'kg je Hand' : unit, mode)).join('')}</div>
+        <div class="actfoot"><button class="chip" data-act="pestep" data-i="${i}">Schritt ${kg(stepFor(x.exerciseId))} kg</button>${changed ? `<button class="linklike small" data-act="pereset" data-i="${i}">Zurücksetzen</button>` : ''}</div>` : ''}
+    </article>`;
+  });
+  h += `<div class="pebar"><button class="btn" data-act="pecancel">Abbrechen</button><button class="btn p" data-act="pesave" ${peDirty() ? '' : 'disabled'}>Speichern</button></div>`;
+  return h;
+}
+
+function peSet(i, f, v) {
+  const x = S.planEdit.day.exercises[+i];
+  if (f === 'weightKg') { x.weightKg = Math.max(0, M.roundKg(v)); return; }
+  v = Math.round(v);
+  if (f === 'sets') x.sets = Math.min(10, Math.max(1, v));
+  if (f === 'repsMin') { x.repsMin = Math.min(50, Math.max(1, v)); if (x.repsMax < x.repsMin) x.repsMax = x.repsMin; }
+  if (f === 'repsMax') { x.repsMax = Math.min(50, Math.max(1, v)); if (x.repsMin > x.repsMax) x.repsMin = x.repsMax; }
+}
+
+async function savePlanEdit() {
+  const pe = S.planEdit;
+  const plan = S.plans[pe.planId];
+  const orig = peOrig();
+  const edited = { ...plan, days: plan.days.map((d) => (d.id === pe.dayId ? pe.day : d)) };
+  const rec = M.markTargetChanges(plan, edited);
+  if (!(await putRecords({ plans: [rec] }, 'Plan ändern'))) return;
+  S.plans[plan.id] = rec;
+  const changed = pe.day.exercises.filter((x, i) => peChanged(x, orig.exercises[i]));
+  log('info', 'Plan geändert', {
+    plan: plan.id, day: pe.dayId,
+    changes: changed.map((x) => { const o = orig.exercises.find((q) => q.exerciseId === x.exerciseId); return { exercise: x.exerciseId, from: `${o.sets}x${o.repsMin}-${o.repsMax}@${o.weightKg}`, to: `${x.sets}x${x.repsMin}-${x.repsMax}@${x.weightKg}` }; }),
+  });
+  S.planEdit = null;
+  S.view = 'plans';
+  render();
+  window.scrollTo(0, 0);
+  toast(`${pe.day.name} gespeichert · ${plural(changed.length, 'Übung', 'Übungen')} geändert`);
 }
 
 // ---------- views: training ----------
@@ -300,15 +369,18 @@ function renderRest() {
   if (!r || S.view !== 'training') return '';
   const rem = (r.endAt - Date.now()) / 1000;
   const over = rem <= 0;
+  const x = curEx();
+  const done = x.rows[x.lastDone];
   return `<div class="dim" data-act="restclose"></div>
   <div class="sheet ${over ? 'over' : ''}" role="dialog" aria-label="Satzpause">
     <div class="grab"></div>
+    ${done?.done ? effortRow(x.lastDone, done) : ''}
     <div class="m center" data-rest-label>${over ? 'Pause vorbei' : 'Pause'}</div>
     <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="10"/>
       <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${CIRC * (1 - Math.max(0, rem) / r.total)}" transform="rotate(-90 90 90)"/></svg>
       <div><b data-rest-time>${over ? '+' + fmtDur(-rem) : fmtDur(rem)}</b><span class="m">von ${fmtDur(r.total)}</span></div></div>
     <div class="row3"><button class="btn" data-act="restadd" data-s="-15">–15 s</button><button class="btn" data-act="restadd" data-s="15">+15 s</button><button class="btn p" data-act="restclose">Weiter</button></div>
-    <button class="alarm" data-act="alarm">${I.bell}<span><b>Alarm aufs iPhone</b><br><span class="m small">Für die Tasche: stellt den iOS-Timer über den Kurzbefehl „${esc(settings().shortcut)}“</span></span></button>
+    <button class="alarm" data-act="alarm">${I.bell}<span><b>Alarm aufs iPhone</b><br><span class="m small">Vor dem Einstecken tippen: Der iOS-Timer klingelt dann auch bei gesperrtem Bildschirm. Zurück zur App über „◀“ oben links.</span></span></button>
     <div class="card small"><span class="m">Gleich:</span> ${esc(nextSetText())}</div>
     ${wakeLockSupported() && settings().awake ? '<div class="m small center">Bildschirm bleibt an</div>' : ''}
   </div>`;
@@ -325,11 +397,12 @@ function startTraining(planId, dayId) {
     exercises: day.exercises.map((x) => {
       const target = { sets: x.sets, repsMin: x.repsMin, repsMax: x.repsMax, weightKg: x.weightKg };
       const hist = M.exerciseHistory(sess, x.exerciseId);
-      const rows = M.prefillSets(target, plan, hist).map((r) => ({ ...r, done: false }));
+      const t = { ...target, changedAt: x.changedAt };
+      const rows = M.prefillSets(t, plan, hist).map((r) => ({ ...r, done: false }));
       return {
         exerciseId: x.exerciseId, name: exName(x.exerciseId), target,
         restSec: x.restSec || plan.defaultRestSec, planNote: x.note || '',
-        hint: M.progressionHint(target, plan, hist, stepFor(x.exerciseId)), hintTaken: false,
+        hint: M.progressionHint(t, plan, hist, stepFor(x.exerciseId)), hintTaken: false,
         orig: rows.map((r) => ({ weightKg: r.weightKg, reps: r.reps })),
         rows, sel: 0, lastDone: null, skipped: false, note: '', showNote: false,
       };
@@ -510,6 +583,7 @@ function renderImportPreview() {
   const lines = [];
   if (pv.exAdded.length || pv.exUpdated.length) lines.push(`Übungen: ${pv.exAdded.length} neu, ${pv.exUpdated.length} schon bekannt`);
   if (pv.seAdded.length || pv.seDupes) lines.push(`Trainings: ${pv.seAdded.length} neu${pv.seDupes ? `, ${pv.seDupes} schon vorhanden (werden übersprungen)` : ''}`);
+  if (pv.targetChanges) lines.push(`${plural(pv.targetChanges, 'Übung', 'Übungen')} mit neuen Zielwerten, gelten ab dem nächsten Training`);
   if (pv.withHistory) lines.push(`${plural(pv.withHistory, 'Übung', 'Übungen')} mit vorhandenem Verlauf verknüpft`);
   const canArchive = d.data.plans.length && pv.otherActive.length;
   return `<div class="card pvbox"><span class="lbl">Vorschau${d.name ? ` · ${esc(d.name)}` : ''}</span>${plans}
@@ -574,7 +648,7 @@ function renderMore() {
       <input id="sc" class="field" data-change="shortcut" value="${esc(st.shortcut)}" autocomplete="off">
       <details><summary>Kurzbefehl einrichten (einmalig)</summary><ol class="small steps">
         <li>App „Kurzbefehle“ öffnen, unten auf „+“ tippen.</li>
-        <li>Aktion „Timer starten“ hinzufügen.</li>
+        <li>Im Suchfeld „Timer“ eingeben und die Aktion „Timer starten“ antippen.</li>
         <li>Bei der Dauer auf die Zahl tippen und „Kurzbefehleingabe“ wählen, als Einheit „Sekunden“.</li>
         <li>Den Kurzbefehl genau so nennen wie oben eingetragen (${esc(st.shortcut)}).</li>
         <li>Unten mit „Testen“ prüfen: Die Kurzbefehle-App öffnet sich kurz, der Timer läuft. Zurück kommst du über „◀“ oben links.</li>
@@ -598,7 +672,7 @@ function renderMore() {
 
 // ---------- render ----------
 
-const VIEWS = { plans: renderPlans, training: renderTraining, finish: renderFinish, history: renderHistory, exercise: renderExercise, session: renderSession, data: renderData, more: renderMore };
+const VIEWS = { plans: renderPlans, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, exercise: renderExercise, session: renderSession, data: renderData, more: renderMore };
 const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['data', 'Daten'], ['more', 'Mehr']];
 
 function render() {
@@ -611,7 +685,7 @@ function render() {
     body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="plans">Zu den Plänen</button></div>`;
   }
   const tabView = { exercise: 'history', session: 'history', finish: 'plans' }[S.view] || S.view;
-  const tabs = S.view === 'training' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
+  const tabs = S.view === 'training' || S.view === 'planedit' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
   $app.innerHTML = `<main class="view v-${S.view}">${body}</main>${tabs}${renderRest()}${renderModal()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
 }
@@ -659,6 +733,26 @@ const ACT = {
     startTraining(p, d);
   },
 
+  // edit plan targets
+  editplan({ p, d }) {
+    const day = S.plans[p].days.find((q) => q.id === d);
+    S.planEdit = { planId: p, dayId: d, day: JSON.parse(JSON.stringify(day)), open: null };
+    S.view = 'planedit';
+    render();
+    window.scrollTo(0, 0);
+  },
+  peopen({ i }) { S.planEdit.open = S.planEdit.open === +i ? null : +i; render(); },
+  pinc({ i, f }) { const x = S.planEdit.day.exercises[+i]; peSet(i, f, x[f] + (f === 'weightKg' ? stepFor(x.exerciseId) : 1)); render(); },
+  pdec({ i, f }) { const x = S.planEdit.day.exercises[+i]; peSet(i, f, x[f] - (f === 'weightKg' ? stepFor(x.exerciseId) : 1)); render(); },
+  pestep({ i }) { cycleStep(S.planEdit.day.exercises[+i].exerciseId); render(); },
+  pereset({ i }) { S.planEdit.day.exercises[+i] = JSON.parse(JSON.stringify(peOrig().exercises[+i])); render(); },
+  pecancel() {
+    const leave = () => { S.planEdit = null; S.view = 'plans'; render(); window.scrollTo(0, 0); };
+    if (!peDirty()) return leave();
+    modal({ title: 'Änderungen verwerfen?', text: 'Die geänderten Werte werden nicht gespeichert.', buttons: [{ label: 'Verwerfen', style: 'danger', fn: leave }, { label: 'Weiter bearbeiten' }] });
+  },
+  pesave() { return savePlanEdit(); },
+
   // training
   jump({ i }) { S.active.cur = +i; saveActive(); render(); window.scrollTo(0, 0); },
   prev() { if (S.active.cur > 0) ACT.jump({ i: S.active.cur - 1 }); },
@@ -667,10 +761,7 @@ const ACT = {
   inc({ k }) { adjust(k, 1); },
   dec({ k }) { adjust(k, -1); },
   step() {
-    const x = curEx();
-    const vals = [1, 1.25, 2, 2.5, 5];
-    const nxt = vals[(vals.indexOf(stepFor(x.exerciseId)) + 1) % vals.length];
-    setMeta('steps', { ...(S.meta.steps || {}), [x.exerciseId]: nxt });
+    cycleStep(curEx().exerciseId);
     render();
   },
   check() {
@@ -683,9 +774,12 @@ const ACT = {
     if (!wasDone) {
       r.at = M.localISO();
       x.lastDone = x.sel;
-      S.active.rest = { endAt: Date.now() + x.restSec * 1000, total: x.restSec, beeped: false };
     }
     x.sel = x.rows.findIndex((q) => !q.done);
+    if (!wasDone) {
+      // no rest after the last set of an exercise: changing and setting up the next machine takes long enough
+      S.active.rest = x.sel >= 0 ? { endAt: Date.now() + x.restSec * 1000, total: x.restSec, beeped: false } : null;
+    }
     saveActive();
     render();
   },
@@ -901,6 +995,12 @@ const ACT = {
   },
 };
 
+/** Weight step per exercise (machines differ): 1 → 1,25 → 2 → 2,5 → 5 kg. */
+function cycleStep(id) {
+  const vals = [1, 1.25, 2, 2.5, 5];
+  setMeta('steps', { ...(S.meta.steps || {}), [id]: vals[(vals.indexOf(stepFor(id)) + 1) % vals.length] });
+}
+
 /** Sets the weight of the selected set; later open sets follow, since one usually keeps the weight. */
 function setWeight(x, w) {
   x.rows[x.sel].weightKg = w;
@@ -946,6 +1046,11 @@ const CHANGE = {
     if (!p.ok) { S.importDraft = { errors: [p.error] }; log('warn', 'Import: Datei ist kein JSON', { name: f.name }); render(); return; }
     S.pasteText = '';
     prepareImport(p.value, f.name);
+  },
+  pnum(el) {
+    const v = M.parseNum(el.value);
+    if (!Number.isNaN(v)) peSet(el.dataset.i, el.dataset.f, v);
+    render();
   },
   archive(el) { S.importDraft.archive = el.checked; },
   set(el) { setMeta('settings', { ...settings(), [el.dataset.k]: el.checked }); if (el.dataset.k === 'awake') keepAwake(el.checked && !!S.active); },

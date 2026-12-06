@@ -112,6 +112,32 @@ try {
   const latEx = dayA.exercises[2];
   eq('Zu wenige Sätze: kein Hinweis', M.progressionHint({ sets: latEx.sets, repsMin: 8, repsMax: 12, weightKg: 45 }, plan, histLat), null);
 
+  // changed plan targets win over the last values until the next training
+  const changedT = { ...target, weightKg: 105, changedAt: '2026-12-06T19:00:00+01:00' };
+  eq('Geändertes Ziel: Planwerte werden vorausgefüllt', M.prefillSets(changedT, plan, histNow), [{ weightKg: 105, reps: 8 }, { weightKg: 105, reps: 8 }]);
+  eq('Geändertes Ziel: kein Steigerungshinweis', M.progressionHint(changedT, plan, histNow), null);
+  const olderChange = { ...target, changedAt: '2026-12-06T17:00:00+01:00' };
+  eq('Training nach der Änderung: wieder letzte Werte', M.prefillSets(olderChange, plan, histNow), [{ weightKg: 100, reps: 12 }, { weightKg: 100, reps: 12 }]);
+  const edited = JSON.parse(JSON.stringify(plan));
+  edited.days[0].exercises[1].weightKg = 105;
+  edited.days[0].exercises[2].sets = 3; // only the set count: not a target change
+  const marked = M.markTargetChanges(plan, edited, '2026-12-06T19:00:00+01:00');
+  eq('Änderung markiert nur die geänderte Übung', marked.days[0].exercises.map((x) => x.changedAt || null).filter(Boolean), ['2026-12-06T19:00:00+01:00']);
+  eq('Markiert ist die Beinpresse', marked.days[0].exercises[1].changedAt, '2026-12-06T19:00:00+01:00');
+  const again = M.markTargetChanges(marked, JSON.parse(JSON.stringify(edited)), '2026-12-07T08:00:00+01:00');
+  eq('Gleiche Werte erneut: Änderungszeit bleibt', again.days[0].exercises[1].changedAt, '2026-12-06T19:00:00+01:00');
+  const s4 = JSON.parse(JSON.stringify(s2));
+  const reimport = JSON.parse(JSON.stringify(w12));
+  reimport.plans[0].days[0].exercises[1].weightKg = 110;
+  const pv4 = M.planImport(s4, M.validateFile(reimport, new Set(Object.keys(s4.exercises))).data);
+  eq('Vorschau zählt geänderte Zielwerte', pv4.targetChanges, 1);
+  M.applyImport(s4, M.validateFile(reimport, new Set(Object.keys(s4.exercises))).data);
+  eq('Neu eingespielter Plan ersetzt, kein Duplikat', Object.keys(s4.plans).filter((id) => id.startsWith('plan-2026-12-wiedereinstieg-w1-2')).length, 1);
+  yes('Neu eingespielter Plan: geänderte Übung hat changedAt', !!s4.plans[plan.id].days[0].exercises[1].changedAt);
+  yes('Neu eingespielter Plan: unveränderte Übung ohne changedAt', !s4.plans[plan.id].days[0].exercises[0].changedAt);
+  const expC = M.buildExport(s4, { full: true });
+  yes('Export mit changedAt ist gültig', M.validateFile(expC).ok, M.validateFile(expC).errors.join(' | '));
+
   // a new package with the same day names continues the rotation
   const s3 = structuredClone(s2);
   M.applyImport(s3, M.validateFile(example).data, { archiveOthers: true });

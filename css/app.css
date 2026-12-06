@@ -82,6 +82,16 @@ h2 { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; }
 .exlist { margin: 0; padding: 0 0 0 20px; display: grid; gap: 4px; font-size: 14px; }
 .exlist li span:last-child { display: block; }
 .reminder { text-align: center; }
+.cardlinks { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* edit plan targets */
+.v-planedit { padding-bottom: calc(var(--sab) + 92px); }
+.pe-info { margin: 0; }
+.pe { display: grid; gap: 10px; padding: 0 14px; }
+.pe.on { border: 1.5px solid var(--acc); padding-bottom: 12px; }
+.pehead { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 0; }
+.pegrid { display: grid; gap: 8px; }
+.pebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 560px; margin: 0 auto; padding: 10px 16px calc(var(--sab) + 10px); background: rgba(17, 19, 22, .94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid #23272c; }
 
 /* training */
 .prog { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
@@ -119,6 +129,9 @@ h2 { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; }
 /* rest sheet */
 .dim, .mdim { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); z-index: 20; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-width: 560px; margin: 0 auto; background: #181b1f; border-radius: 26px 26px 0 0; padding: 12px 16px calc(var(--sab) + 18px); display: flex; flex-direction: column; gap: 12px; max-height: calc(100% - var(--sat) - 20px); overflow: auto; }
+.sheet .effort { justify-content: center; padding: 2px 0 4px; border-bottom: 1px solid #262a30; }
+.sheet .effort .m { flex-basis: 100%; text-align: center; margin: 0 0 2px; }
+.sheet .effort .chip { min-height: 44px; padding: 0 16px; font-size: 15px; }
 .grab { width: 40px; height: 5px; border-radius: 3px; background: #3a3f46; margin: 0 auto; }
 .ring { position: relative; width: 190px; height: 190px; margin: 0 auto; }
 .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }

@@ -130,6 +130,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
         if (!(isInt(x?.repsMin) && isInt(x?.repsMax) && x.repsMin > 0 && x.repsMax >= x.repsMin)) err(`${wx}: „repsMin“/„repsMax“ sind ungültig.`);
         if (!(isNum(x?.weightKg) && x.weightKg >= 0)) err(`${wx}: „weightKg“ muss eine Zahl sein, z. B. 12.5.`);
         if (x?.restSec != null && !(isInt(x.restSec) && x.restSec > 0)) err(`${wx}: „restSec“ muss eine ganze Zahl > 0 sein.`);
+        if (x?.changedAt != null && !isTs(x.changedAt)) err(`${wx}: „changedAt“ ist kein gültiger Zeitpunkt.`);
       });
     });
   });
@@ -182,7 +183,8 @@ export function planImport(state, data) {
   const hasHist = new Set();
   for (const s of [...Object.values(state.sessions), ...seAdded]) for (const x of s.exercises) if (x.sets?.length) hasHist.add(x.exerciseId);
   for (const p of data.plans) for (const d of p.days) for (const x of d.exercises) if (hasHist.has(x.exerciseId)) withHistory.add(x.exerciseId);
-  return { exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size };
+  const targetChanges = plReplaced.reduce((n, p) => n + countTargetChanges(state.plans[p.id], p), 0);
+  return { exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges };
 }
 
 /** Applies an import to the in-memory state. Returns the records to persist. */
@@ -202,7 +204,8 @@ export function applyImport(state, data, { archiveOthers = false } = {}) {
     }
   }
   for (const p of data.plans) {
-    const rec = { ...p, status: p.status || 'active' };
+    const old = state.plans[p.id];
+    const rec = { ...(old ? markTargetChanges(old, p) : p), status: p.status || 'active' };
     state.plans[p.id] = rec;
     out.plans.push(rec);
   }
@@ -215,6 +218,50 @@ export function applyImport(state, data, { archiveOthers = false } = {}) {
     out.sessions.push(rec);
   }
   return out;
+}
+
+// ---------- plan targets ----------
+
+const TARGET_KEYS = ['weightKg', 'repsMin', 'repsMax'];
+export const targetDiffers = (a, b) => TARGET_KEYS.some((k) => a[k] !== b[k]);
+
+/**
+ * Returns newPlan with changedAt set on every exercise whose target (weight or rep range)
+ * differs from the same exercise on the same day of oldPlan. Unchanged exercises keep their
+ * previous changedAt. Exercises new to a day get no changedAt.
+ */
+export function markTargetChanges(oldPlan, newPlan, now = localISO()) {
+  return {
+    ...newPlan,
+    days: newPlan.days.map((d) => {
+      const od = oldPlan.days.find((q) => q.id === d.id);
+      return {
+        ...d,
+        exercises: d.exercises.map((x) => {
+          const ox = od?.exercises.find((q) => q.exerciseId === x.exerciseId);
+          const y = { ...x };
+          delete y.changedAt;
+          if (ox && targetDiffers(ox, x)) y.changedAt = now;
+          else if (ox?.changedAt) y.changedAt = ox.changedAt;
+          else if (!ox && x.changedAt) y.changedAt = x.changedAt;
+          return y;
+        }),
+      };
+    }),
+  };
+}
+
+/** Counts exercises whose target differs between two versions of a plan (for the import preview). */
+export function countTargetChanges(oldPlan, newPlan) {
+  let n = 0;
+  for (const d of newPlan.days) {
+    const od = oldPlan.days.find((q) => q.id === d.id);
+    for (const x of d.exercises) {
+      const ox = od?.exercises.find((q) => q.exerciseId === x.exerciseId);
+      if (ox && targetDiffers(ox, x)) n++;
+    }
+  }
+  return n;
 }
 
 // ---------- history and suggestions ----------
@@ -247,11 +294,19 @@ export function suggestedDayId(plan, sessionsDesc) {
   return plan.days[(i + 1) % plan.days.length].id;
 }
 
-const sincePlanStart = (plan, hist) => hist.find((h) => dateOf(h.session.startedAt) >= plan.startDate) || null;
+/**
+ * Latest entry that counts for pre-filling: trained since the plan started and, if the target
+ * was changed (target.changedAt), after that change. Otherwise the plan values apply.
+ */
+function sincePlanStart(plan, hist, target = {}) {
+  const h = hist.find((e) => dateOf(e.session.startedAt) >= plan.startDate) || null;
+  if (h && target.changedAt && ms(h.session.startedAt) < ms(target.changedAt)) return null;
+  return h;
+}
 
 /** Pre-filled sets: last values since the plan started, otherwise the plan target. */
 export function prefillSets(target, plan, hist) {
-  const since = sincePlanStart(plan, hist);
+  const since = sincePlanStart(plan, hist, target);
   const rows = [];
   for (let i = 0; i < target.sets; i++) {
     if (since) {
@@ -267,7 +322,7 @@ export function prefillSets(target, plan, hist) {
 /** Double progression: all target sets reached repsMax last time → suggest +step. */
 export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
   if (plan.progression !== 'double') return null;
-  const since = sincePlanStart(plan, hist);
+  const since = sincePlanStart(plan, hist, target);
   if (!since) return null;
   const sets = since.entry.sets;
   if (sets.length < target.sets) return null;
