@@ -1,6 +1,6 @@
 // Service worker: serves the app shell from cache so the app works offline in the gym.
 // Bump CACHE on every release; the new version is fetched in the background and used on the next start.
-const CACHE = 'training-v3';
+const CACHE = 'training-v4';
 const SHELL = [
   './',
   './index.html',

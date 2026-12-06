@@ -128,6 +128,8 @@ h2 { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; }
 .bigck:active { filter: brightness(.92); }
 .effort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 4px; }
 .effort .m { margin-right: 4px; }
+.effort.ec > .m:first-child { flex-basis: 100%; }
+.effort .ehelp { flex-basis: 100%; margin: 2px 0 0; line-height: 1.35; }
 .tools button { min-height: 44px; border-radius: 12px; font-size: 14px; color: #c7cbd0; text-align: center; background: #181b1f; }
 .navrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
 

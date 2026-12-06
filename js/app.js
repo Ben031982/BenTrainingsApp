@@ -44,12 +44,22 @@ const relDay = (n) => (n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const exName = (id) => S.exercises[id]?.name || id;
 const perHand = (id) => S.exercises[id]?.load === 'perHand';
+/** Cardio values, e.g. "10 min · 9 % · 5 km/h"; incline and speed only when set. */
+function cardioText(c) {
+  const parts = [`${kg(c.minutes)} min`];
+  if (c.inclinePct != null) parts.push(`${kg(c.inclinePct)} %`);
+  if (c.speedKmh) parts.push(`${kg(c.speedKmh)} km/h`);
+  return parts.join(' · ');
+}
+const rowText = (r) => (M.isCardio(r) ? cardioText(r) : `${kg(r.weightKg)} kg × ${r.reps}`);
 function targetText(t, exerciseId) {
+  if (M.isCardio(t)) return cardioText(t);
   const reps = t.repsMin === t.repsMax ? t.repsMin : `${t.repsMin}–${t.repsMax}`;
   return `${t.sets} × ${reps} · ${kg(t.weightKg)} kg${perHand(exerciseId) ? ' je Hand' : ''}`;
 }
 function setsText(sets) {
   if (!sets.length) return '–';
+  if (sets.some(M.isCardio)) return sets.map((s) => (M.isCardio(s) ? cardioText(s) : `${kg(s.weightKg)}×${s.reps}`)).join(' · ');
   const w = sets[0].weightKg;
   if (sets.every((s) => s.weightKg === w)) return `${kg(w)} × ${sets.map((s) => s.reps).join(' · ')}`;
   return sets.map((s) => `${kg(s.weightKg)}×${s.reps}`).join(' · ');
@@ -197,7 +207,7 @@ function renderPlans() {
       const isSug = d.id === sug;
       const key = `${p.id}/${d.id}`;
       const open = S.open[key];
-      const nSets = d.exercises.reduce((a, x) => a + x.sets, 0);
+      const nSets = d.exercises.reduce((a, x) => a + (M.isCardio(x) ? 0 : x.sets), 0);
       const side = isSug ? '<span class="chip acc">Vorschlag</span>' : last ? `<span class="m small">${relDay(daysAgo(M.dateOf(last.startedAt)))}</span>` : '';
       h += `<article class="card pick ${isSug ? 'on' : ''}">
         <div class="ah"><b class="pn">${esc(d.name)}</b>${side}</div>
@@ -206,7 +216,7 @@ function renderPlans() {
           ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>`
           : `<button class="ex" data-act="toggle" data-k="${esc(key)}" aria-label="Übungen anzeigen">${esc(d.exercises.map((x) => exName(x.exerciseId)).join(', '))}</button>`}
         <div class="cardlinks"><button class="linklike small" data-act="toggle" data-k="${esc(key)}">${open ? 'Weniger anzeigen' : 'Alle Übungen'}</button>
-          <button class="linklike small" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Gewichte und Wdh. ändern</button></div>
+          <button class="linklike small" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Werte ändern</button></div>
         <button class="btn ${isSug ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>
       </article>`;
     }
@@ -220,13 +230,18 @@ function renderPlans() {
 // ---------- views: edit plan targets ----------
 
 const peOrig = () => S.plans[S.planEdit.planId]?.days.find((d) => d.id === S.planEdit.dayId);
-const peChanged = (x, o) => !o || ['sets', 'repsMin', 'repsMax', 'weightKg'].some((k) => x[k] !== o[k]);
+const PE_KEYS = ['sets', 'repsMin', 'repsMax', 'weightKg', 'minutes', 'inclinePct', 'speedKmh'];
+const peChanged = (x, o) => !o || PE_KEYS.some((k) => x[k] !== o[k]);
+const DEC_FIELDS = ['weightKg', 'inclinePct', 'speedKmh', 'minutes'];
+/** Step of the +/- buttons per field. Treadmills change incline in 0.5 % and speed in 0.1 km/h steps. */
+const fieldStep = (f, id) => ({ weightKg: stepFor(id), inclinePct: 0.5, speedKmh: 0.1 }[f] ?? 1);
+const targetStr = (x) => (M.isCardio(x) ? `${x.minutes}min@${x.inclinePct ?? '-'}%/${x.speedKmh ?? '-'}kmh` : `${x.sets}x${x.repsMin}-${x.repsMax}@${x.weightKg}`);
 const peDirty = () => { const o = peOrig(); return S.planEdit.day.exercises.some((x, i) => peChanged(x, o?.exercises[i])); };
 
 function pstepper(i, f, value, unit, mode, small = false) {
   return `<div class="step${small ? ' sm' : ''}">
     <button data-act="pdec" data-i="${i}" data-f="${f}" aria-label="${unit} weniger">–</button>
-    <label><input class="num" data-change="pnum" data-i="${i}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${f === 'weightKg' ? esc(kg(value)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
+    <label><input class="num" data-change="pnum" data-i="${i}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${DEC_FIELDS.includes(f) ? esc(kg(value ?? 0)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="pinc" data-i="${i}" data-f="${f}" aria-label="${unit} mehr">+</button>
   </div>`;
 }
@@ -246,7 +261,12 @@ function renderPlanEdit() {
       <button class="pehead" data-act="peopen" data-i="${i}" aria-expanded="${open}">
         <span><b>${esc(exName(x.exerciseId))}</b>${changed ? ' <span class="tag warn">geändert</span>' : ''}<br><span class="m small">${esc(targetText(x, x.exerciseId))}</span></span>
         <span class="m">${open ? '⌃' : '⌄'}</span></button>
-      ${open ? `<div class="pegrid">
+      ${open && M.isCardio(x) ? `<div class="pegrid">
+          <div class="pefield"><span class="lbl">Dauer</span>${pstepper(i, 'minutes', x.minutes, 'min', 'decimal')}</div>
+          <div class="pefield"><span class="lbl">Steigung</span>${pstepper(i, 'inclinePct', x.inclinePct, '%', 'decimal')}</div>
+          <div class="pefield"><span class="lbl">Tempo</span>${pstepper(i, 'speedKmh', x.speedKmh, 'km/h', 'decimal')}</div>
+        </div>
+        ${changed ? `<div class="actfoot"><span></span><button class="linklike small" data-act="pereset" data-i="${i}">Zurücksetzen</button></div>` : ''}` : open ? `<div class="pegrid">
           <div class="pefield"><span class="lbl">Gewicht</span>${pstepper(i, 'weightKg', x.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal')}</div>
           <div class="pefield"><span class="lbl">Anzahl Sätze</span>${pstepper(i, 'sets', x.sets, x.sets === 1 ? 'Satz' : 'Sätze', 'numeric')}</div>
           <div class="pefield"><span class="lbl">Wiederholungen</span><div class="pereps">${pstepper(i, 'repsMin', x.repsMin, 'von', 'numeric', true)}<span class="m">–</span>${pstepper(i, 'repsMax', x.repsMax, 'bis', 'numeric', true)}</div></div>
@@ -261,6 +281,9 @@ function renderPlanEdit() {
 function peSet(i, f, v) {
   const x = S.planEdit.day.exercises[+i];
   if (f === 'weightKg') { x.weightKg = Math.max(0, M.roundKg(v)); return; }
+  if (f === 'minutes') { x.minutes = Math.min(300, Math.max(1, Math.round(v * 2) / 2)); return; }
+  if (f === 'inclinePct') { x.inclinePct = Math.min(30, Math.max(0, Math.round(v * 10) / 10)); return; }
+  if (f === 'speedKmh') { x.speedKmh = Math.min(30, Math.max(0, Math.round(v * 10) / 10)); return; }
   v = Math.round(v);
   if (f === 'sets') x.sets = Math.min(10, Math.max(1, v));
   if (f === 'repsMin') { x.repsMin = Math.min(50, Math.max(1, v)); if (x.repsMax < x.repsMin) x.repsMax = x.repsMin; }
@@ -278,7 +301,7 @@ async function savePlanEdit() {
   const changed = pe.day.exercises.filter((x, i) => peChanged(x, orig.exercises[i]));
   log('info', 'Plan geändert', {
     plan: plan.id, day: pe.dayId,
-    changes: changed.map((x) => { const o = orig.exercises.find((q) => q.exerciseId === x.exerciseId); return { exercise: x.exerciseId, from: `${o.sets}x${o.repsMin}-${o.repsMax}@${o.weightKg}`, to: `${x.sets}x${x.repsMin}-${x.repsMax}@${x.weightKg}` }; }),
+    changes: changed.map((x) => { const o = orig.exercises.find((q) => q.exerciseId === x.exerciseId); return { exercise: x.exerciseId, from: targetStr(o), to: targetStr(x) }; }),
   });
   S.planEdit = null;
   S.view = 'plans';
@@ -296,13 +319,16 @@ const curRow = () => { const x = curEx(); return x.rows[x.sel]; };
 function stepper(kind, value, unit, mode) {
   return `<div class="step">
     <button data-act="dec" data-k="${kind}" aria-label="${unit} weniger">–</button>
-    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind === 'w' ? esc(kg(value)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
+    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind === 'r' ? esc(value) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="inc" data-k="${kind}" aria-label="${unit} mehr">+</button>
   </div>`;
 }
 
 function effortRow(i, r) {
-  return `<div class="effort"><span class="m small">Wie war Satz ${i + 1}?</span>${M.EFFORTS.map((e) => `<button class="chip ${r.effort === e ? 'on' : ''}" data-act="effort" data-i="${i}" data-e="${e}">${M.EFFORT_LABEL[e]}</button>`).join('')}</div>`;
+  const cardio = M.isCardio(r);
+  // for cardio the rating means breathing, otherwise "passt" would be ambiguous
+  return `<div class="effort${cardio ? ' ec' : ''}"><span class="m small">${cardio ? 'Wie war die Atmung?' : `Wie war Satz ${i + 1}?`}</span>${M.EFFORTS.map((e) => `<button class="chip ${r.effort === e ? 'on' : ''}" data-act="effort" data-i="${i}" data-e="${e}">${M.EFFORT_LABEL[e]}</button>`).join('')}
+    ${cardio ? '<span class="m small ehelp">locker = singen geht · passt = reden geht, singen nicht · am Limit = reden fällt schwer</span>' : ''}</div>`;
 }
 
 function renderTraining() {
@@ -329,7 +355,14 @@ function renderTraining() {
   if (x.skipped) h += `<div class="card small">Übung übersprungen. <button class="linklike acc" data-act="skip">Wieder aufnehmen</button></div>`;
   h += '<div class="sets">';
   x.rows.forEach((r, i) => {
-    if (i === x.sel && !x.skipped) {
+    if (i === x.sel && !x.skipped && M.isCardio(r)) {
+      h += `<div class="act">
+        <div class="pefield"><span class="lbl">Dauer</span>${stepper('min', r.minutes, 'min', 'decimal')}</div>
+        <div class="pefield"><span class="lbl">Steigung</span>${stepper('inc', r.inclinePct, '%', 'decimal')}</div>
+        <div class="pefield"><span class="lbl">Tempo</span>${stepper('spd', r.speedKmh, 'km/h', 'decimal')}</div>
+        <button class="bigck" data-act="check">${I.check}${r.done ? 'Änderung speichern' : 'Erledigt'}</button>
+      </div>`;
+    } else if (i === x.sel && !x.skipped) {
       h += `<div class="act">
         <div class="row2">${stepper('w', r.weightKg, 'kg', 'decimal')}${stepper('r', r.reps, 'Wdh.', 'numeric')}</div>
         <div class="actfoot"><button class="chip" data-act="step">Schritt ${kg(stepFor(x.exerciseId))} kg</button>
@@ -337,15 +370,16 @@ function renderTraining() {
         <button class="bigck" data-act="check">${I.check}${r.done ? 'Änderung speichern' : `Satz ${i + 1} erledigt`}</button>
       </div>`;
     } else {
-      h += `<button class="set ${r.done ? 'd' : 'w'}" data-act="sel" data-i="${i}"><span class="n">${i + 1}</span>
-        <span><b>${kg(r.weightKg)} kg × ${r.reps}</b>${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : ''}</span>
+      h += `<button class="set ${r.done ? 'd' : 'w'}" data-act="sel" data-i="${i}"><span class="n">${M.isCardio(r) ? '' : i + 1}</span>
+        <span><b>${esc(rowText(r))}</b>${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : ''}</span>
         <span class="ck">${r.done ? I.check : ''}</span></button>`;
     }
     if (i === x.lastDone && r.done && i !== x.sel) h += effortRow(i, r);
   });
   h += '</div>';
-  if (complete) h += '<div class="small ok center">Alle Sätze erledigt</div>';
-  h += `<div class="row3 tools"><button data-act="addset">+ Satz</button><button data-act="skip">${x.skipped ? 'Aufnehmen' : 'Überspringen'}</button><button data-act="note">Notiz</button></div>`;
+  const cardio = M.isCardio(x.target);
+  if (complete) h += `<div class="small ok center">${cardio ? 'Erledigt' : 'Alle Sätze erledigt'}</div>`;
+  h += `<div class="${cardio ? 'row2' : 'row3'} tools">${cardio ? '' : '<button data-act="addset">+ Satz</button>'}<button data-act="skip">${x.skipped ? 'Aufnehmen' : 'Überspringen'}</button><button data-act="note">Notiz</button></div>`;
   if (x.showNote || x.note) h += `<textarea class="ta" data-bind="exnote" placeholder="Notiz zu ${esc(x.name)}" aria-label="Notiz zur Übung">${esc(x.note)}</textarea>`;
   const next = a.exercises[a.cur + 1];
   const allDone = a.exercises.every((e) => exDone(e) || e.skipped);
@@ -360,9 +394,9 @@ function nextSetText() {
   const a = S.active;
   const x = curEx();
   const r = x.rows[x.sel];
-  if (r && !r.done) return `${x.name} · Satz ${x.sel + 1} · ${kg(r.weightKg)} kg × ${r.reps}`;
+  if (r && !r.done) return `${x.name} · Satz ${x.sel + 1} · ${rowText(r)}`;
   const nx = a.exercises.slice(a.cur + 1).find((e) => !e.skipped && !exDone(e));
-  if (nx) { const i = nx.rows.findIndex((q) => !q.done); return `${nx.name} · Satz ${i + 1} · ${kg(nx.rows[i].weightKg)} kg × ${nx.rows[i].reps}`; }
+  if (nx) { const i = nx.rows.findIndex((q) => !q.done); return M.isCardio(nx.rows[i]) ? `${nx.name} · ${rowText(nx.rows[i])}` : `${nx.name} · Satz ${i + 1} · ${rowText(nx.rows[i])}`; }
   return 'Training abschließen';
 }
 
@@ -398,15 +432,15 @@ function startTraining(planId, dayId) {
   S.active = {
     id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null,
     exercises: day.exercises.map((x) => {
-      const target = { sets: x.sets, repsMin: x.repsMin, repsMax: x.repsMax, weightKg: x.weightKg };
+      const target = M.targetOf(x);
       const hist = M.exerciseHistory(sess, x.exerciseId);
       const t = { ...target, changedAt: x.changedAt };
       const rows = M.prefillSets(t, plan, hist).map((r) => ({ ...r, done: false }));
       return {
         exerciseId: x.exerciseId, name: exName(x.exerciseId), target,
-        restSec: x.restSec || plan.defaultRestSec, planNote: x.note || '',
+        restSec: x.restSec || plan.defaultRestSec, planNote: x.note || S.exercises[x.exerciseId]?.note || '',
         hint: M.progressionHint(t, plan, hist, stepFor(x.exerciseId)), hintTaken: false,
-        orig: rows.map((r) => ({ weightKg: r.weightKg, reps: r.reps })),
+        orig: rows.map(({ done, ...r }) => r),
         rows, sel: 0, lastDone: null, skipped: false, note: '', showNote: false,
       };
     }),
@@ -434,7 +468,7 @@ async function finishTraining() {
     render();
     return;
   }
-  log('info', 'Training abgeschlossen', { id: sess.id, sets: sess.exercises.reduce((a, x) => a + x.sets.length, 0) });
+  log('info', 'Training abgeschlossen', { id: sess.id, sets: sess.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0) });
   S.active = null;
   await saveActive();
   keepAwake(false);
@@ -478,7 +512,7 @@ function renderHistory() {
       <span><b>${esc(e.name)}</b><br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button>`).join('')}</div>`;
   } else {
     h += `<div class="card list">${sess.map((s) => {
-      const sets = s.exercises.reduce((a, x) => a + x.sets.length, 0);
+      const sets = s.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0);
       const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
       return `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
         <span class="m small">${min != null ? `${min} min · ` : ''}${sets} Sätze</span></span><span class="m">›</span></button>`;
@@ -491,6 +525,7 @@ function renderExercise() {
   const e = S.exercises[S.sub];
   if (!e) { S.view = 'history'; return renderHistory(); }
   const hist = M.exerciseHistory(M.sortedSessions(S), e.id);
+  if (e.kind === 'cardio' || hist[0]?.entry.sets.some(M.isCardio)) return renderCardioExercise(e, hist);
   const pts = hist.slice().reverse().map((x) => ({ t: M.ms(x.session.startedAt), w: Math.max(...x.entry.sets.map((s) => s.weightKg)), gf: x.session.source === 'gainsfire', d: M.dateOf(x.session.startedAt) }));
   let best = null;
   for (const x of hist) for (const s of x.entry.sets) if (!best || s.weightKg > best.s.weightKg || (s.weightKg === best.s.weightKg && s.reps > best.s.reps)) best = { s, x };
@@ -516,6 +551,18 @@ function renderExercise() {
         <span class="right">${esc(setsText(x.entry.sets))}${hard ? `<br><span class="m small">${hard}× am Limit</span>` : ''}</span></div>`;
     }).join('')}</div>`;
   return h;
+}
+
+/** Cardio history: no weight chart, just totals and the list. */
+function renderCardioExercise(e, hist) {
+  const cardio = hist.filter((x) => x.entry.sets.some(M.isCardio));
+  const total = cardio.reduce((a, x) => a + x.entry.sets.reduce((b, s) => b + (s.minutes || 0), 0), 0);
+  return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
+    <header class="ah"><h1 class="h1s">${esc(e.name)}</h1></header>
+    <div class="stats"><div class="card"><span class="lbl">Insgesamt</span><b>${kg(total)} min</b><span class="m small">${plural(cardio.length, 'Training', 'Trainings')}</span></div></div>
+    <div class="card list">${hist.map((x) => `<div class="li"><span><b>${fmtDay(x.session.startedAt)}</b> <span class="m small">${esc(x.session.dayName)}</span>
+        ${x.entry.note ? `<br><span class="m small">${esc(x.entry.note)}</span>` : ''}</span>
+        <span class="right">${esc(setsText(x.entry.sets))}${x.entry.sets.map((s) => (s.effort ? `<br><span class="m small">Atmung: ${M.EFFORT_LABEL[s.effort]}</span>` : '')).join('')}</span></div>`).join('')}</div>`;
 }
 
 function drawCharts() {
@@ -557,7 +604,7 @@ function renderSession() {
     <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span></header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
     <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
-      <span class="right">${x.skipped ? '<span class="m">übersprungen</span>' : x.sets.map((st) => `${kg(st.weightKg)} × ${st.reps}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
+      <span class="right">${x.skipped ? '<span class="m">übersprungen</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${st.reps}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
     <div class="row2"><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Teilen</button><button class="btn danger" data-act="delsession" data-id="${esc(s.id)}">Löschen</button></div>`;
 }
 
@@ -745,8 +792,8 @@ const ACT = {
     window.scrollTo(0, 0);
   },
   peopen({ i }) { S.planEdit.open = S.planEdit.open === +i ? null : +i; render(); },
-  pinc({ i, f }) { const x = S.planEdit.day.exercises[+i]; peSet(i, f, x[f] + (f === 'weightKg' ? stepFor(x.exerciseId) : 1)); render(); },
-  pdec({ i, f }) { const x = S.planEdit.day.exercises[+i]; peSet(i, f, x[f] - (f === 'weightKg' ? stepFor(x.exerciseId) : 1)); render(); },
+  pinc({ i, f }) { const x = S.planEdit.day.exercises[+i]; peSet(i, f, (x[f] ?? 0) + fieldStep(f, x.exerciseId)); render(); },
+  pdec({ i, f }) { const x = S.planEdit.day.exercises[+i]; peSet(i, f, (x[f] ?? 0) - fieldStep(f, x.exerciseId)); render(); },
   pestep({ i }) { cycleStep(S.planEdit.day.exercises[+i].exerciseId); render(); },
   pereset({ i }) { S.planEdit.day.exercises[+i] = JSON.parse(JSON.stringify(peOrig().exercises[+i])); render(); },
   pecancel() {
@@ -1010,11 +1057,19 @@ function setWeight(x, w) {
   for (let j = x.sel + 1; j < x.rows.length; j++) if (!x.rows[j].done) x.rows[j].weightKg = w;
 }
 
+const CARDIO_FIELD = { min: 'minutes', inc: 'inclinePct', spd: 'speedKmh' };
+/** Sets a cardio field of the selected row, clamped like in the plan editor. */
+function setCardio(r, k, v) {
+  const f = CARDIO_FIELD[k];
+  r[f] = Math.min(f === 'minutes' ? 300 : 30, Math.max(0, Math.round(v * 10) / 10));
+}
+
 function adjust(k, dir) {
   const x = curEx();
   const r = curRow();
   if (!r) return;
-  if (k === 'w') setWeight(x, Math.max(0, M.roundKg(r.weightKg + dir * stepFor(x.exerciseId))));
+  if (CARDIO_FIELD[k]) setCardio(r, k, (r[CARDIO_FIELD[k]] ?? 0) + dir * fieldStep(CARDIO_FIELD[k], x.exerciseId));
+  else if (k === 'w') setWeight(x, Math.max(0, M.roundKg(r.weightKg + dir * stepFor(x.exerciseId))));
   else r.reps = Math.max(0, r.reps + dir);
   saveActive();
   render();
@@ -1037,7 +1092,8 @@ const CHANGE = {
     const r = curRow();
     if (!r) return;
     const v = M.parseNum(el.value);
-    if (el.dataset.k === 'w') { if (!Number.isNaN(v) && v >= 0) setWeight(curEx(), M.roundKg(v)); }
+    if (CARDIO_FIELD[el.dataset.k]) { if (!Number.isNaN(v) && v >= 0) setCardio(r, el.dataset.k, v); }
+    else if (el.dataset.k === 'w') { if (!Number.isNaN(v) && v >= 0) setWeight(curEx(), M.roundKg(v)); }
     else if (Number.isInteger(v) && v >= 0) r.reps = v;
     saveActive();
     render();

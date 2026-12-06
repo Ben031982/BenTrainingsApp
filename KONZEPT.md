@@ -38,7 +38,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 
 ## Funktionen in Version 1
 
-1. **Planübersicht:** alle aktiven Pläne als Karten mit Name, Anzahl Übungen, den ersten Übungen und „zuletzt trainiert“. Du wählst jedes Mal selbst, welchen Plan du heute machst. Der Plan, der im Wechsel dran wäre, ist nur als „Vorschlag“ markiert. Pläne aus einem Import stehen als Gruppe zusammen (z. B. „Wiedereinstieg Dez 2026“ mit Plan A und B). Ältere Gruppen kommen ins Archiv, ihr Verlauf bleibt erhalten. So bleibt die Übersicht auch bei vielen gespeicherten Plänen kurz. Aus dem Archiv lässt sich ein Plan jederzeit zurückholen. Über „Gewichte und Wdh. ändern“ passt du Gewicht, Sätze und Wiederholungsbereich je Übung selbst an (ab Version 1.1). Die neuen Werte gelten ab dem nächsten Training.
+1. **Planübersicht:** alle aktiven Pläne als Karten mit Name, Anzahl Übungen, den ersten Übungen und „zuletzt trainiert“. Du wählst jedes Mal selbst, welchen Plan du heute machst. Der Plan, der im Wechsel dran wäre, ist nur als „Vorschlag“ markiert. Pläne aus einem Import stehen als Gruppe zusammen (z. B. „Wiedereinstieg Dez 2026“ mit Plan A und B). Ältere Gruppen kommen ins Archiv, ihr Verlauf bleibt erhalten. So bleibt die Übersicht auch bei vielen gespeicherten Plänen kurz. Aus dem Archiv lässt sich ein Plan jederzeit zurückholen. Über „Werte ändern“ passt du Gewicht, Sätze und Wiederholungsbereich je Übung selbst an (ab Version 1.1), beim Laufband Dauer, Steigung und Tempo (ab Version 1.2). Die neuen Werte gelten ab dem nächsten Training.
 2. **Training:**
    - eine Übung pro Bildschirm: Ziel (z. B. 3 × 8–12 · 31 kg) und „Letztes Mal“ mit Datum und allen Sätzen
    - Sätze vorausgefüllt (Regeln: Formatbeschreibung Abschnitt 6), Gewicht und Wiederholungen mit +/– oder per Ziffernfeld änderbar
@@ -50,10 +50,11 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 3. **Pausentimer:** große Restzeit, ±15 s, Überspringen, Vorschau auf den nächsten Satz. Für die Tasche gibt es eine Alarm-Taste (siehe unten).
 4. **Abschluss:** Dauer, Sätze, Steigerungen, Notiz zum Training, „Für Fitnesscoach teilen“.
 5. **Verlauf je Übung:** Gewichtskurve über die Zeit (Gainsfire-Daten grau, dann der neue Plan), Liste aller Trainings mit Sätzen, Bestwert.
-6. **Daten:** Plan einfügen, Export für Fitnesscoach, Komplettsicherung und Wiederherstellung, Erinnerung an die Sicherung.
-7. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
+6. **Ausdauer (ab Version 1.2):** Das Laufband hat statt Sätzen eine Karte mit Dauer, Steigung und Tempo, ohne Pausentimer. Die Bewertung bezieht sich auf die Atmung (locker = singen geht, passt = reden geht, singen nicht, am Limit = reden fällt schwer). Im Verlauf stehen die Gesamtminuten und die Liste der Trainings.
+7. **Daten:** Plan einfügen, Export für Fitnesscoach, Komplettsicherung und Wiederherstellung, Erinnerung an die Sicherung.
+8. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
 
-**Bewusst nicht in Version 1:** Übungen im Plan hinzufügen, entfernen oder umsortieren (das macht der Fitnesscoach), Wochenzyklen, Supersätze, Zeitübungen, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
+**Bewusst nicht in Version 1:** Übungen im Plan hinzufügen, entfernen oder umsortieren (das macht der Fitnesscoach), Wochenzyklen, Supersätze, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
 
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 

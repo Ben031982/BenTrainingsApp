@@ -159,6 +159,47 @@ try {
   M.applyImport(restored, M.validateFile(full).data);
   eq('Wiederherstellung behält Archiv-Status', restored.plans['plan-2026-12-wiedereinstieg-w1-2'].status, 'archived');
 
+  // cardio (treadmill): minutes, incline and speed instead of sets, reps and weight
+  const cf = structuredClone(w12);
+  cf.exercises.push({ id: 'laufband-steigung', name: 'Laufband Steigung', kind: 'cardio', aliases: [] });
+  cf.plans[0].days[0].exercises.push({ exerciseId: 'laufband-steigung', minutes: 10, inclinePct: 9, speedKmh: 5 });
+  const vc = M.validateFile(cf);
+  yes('Ausdauer-Übung im Plan ist gültig', vc.ok, vc.errors.join(' | '));
+  const cfBad = structuredClone(cf);
+  cfBad.plans[0].days[0].exercises.push({ exerciseId: 'laufband-steigung', sets: 1, repsMin: 10, repsMax: 10, weightKg: 0 });
+  yes('Ausdauer-Übung mit Sätzen wird erkannt', M.validateFile(cfBad).errors.some((e) => e.includes('minutes')), M.validateFile(cfBad).errors.join(' | '));
+  const cfBad2 = structuredClone(cf);
+  cfBad2.plans[0].days[0].exercises.at(-1).inclinePct = '9 %';
+  yes('Steigung als Text wird erkannt', M.validateFile(cfBad2).errors.some((e) => e.includes('inclinePct')), M.validateFile(cfBad2).errors.join(' | '));
+  const sc = fresh();
+  M.applyImport(sc, vc.data);
+  const pc = sc.plans[plan.id];
+  const tread = pc.days[0].exercises.at(-1);
+  const tt = M.targetOf(tread);
+  eq('Ziel einer Ausdauer-Übung', tt, { minutes: 10, inclinePct: 9, speedKmh: 5 });
+  eq('Ausdauer ohne Verlauf: Planwerte', M.prefillSets(tt, pc, []), [{ minutes: 10, inclinePct: 9, speedKmh: 5 }]);
+  eq('Ausdauer: kein Steigerungshinweis', M.progressionHint(tt, pc, []), null);
+  const ac = {
+    id: 's-2026-12-08-1800', planId: pc.id, dayId: 'A', dayName: 'Plan A', startedAt: '2026-12-08T18:00:00+01:00', note: '',
+    exercises: [
+      { exerciseId: 'beinpresse', name: 'Beinpresse', target: { sets: 2, repsMin: 8, repsMax: 12, weightKg: 110 }, rows: [{ weightKg: 110, reps: 10, done: true }, { weightKg: 110, reps: 10, done: true }], note: '' },
+      { exerciseId: 'laufband-steigung', name: 'Laufband Steigung', target: tt, rows: [{ minutes: 12, inclinePct: 8.5, speedKmh: 5.2, done: true, effort: 'ok' }], note: '' },
+    ],
+  };
+  const scs = M.finishSession(ac, '2026-12-08T18:50:00+01:00');
+  eq('Ausdauer wird mit Minuten, Steigung und Tempo gespeichert', scs.exercises[1].sets, [{ minutes: 12, inclinePct: 8.5, speedKmh: 5.2, effort: 'ok' }]);
+  eq('Zusammenfassung zählt Laufband nicht als Satz', M.sessionSummary(scs, []).sets, 2);
+  sc.sessions[scs.id] = scs;
+  const histT = M.exerciseHistory(M.sortedSessions(sc), 'laufband-steigung');
+  eq('Ausdauer: letzte Werte werden vorausgefüllt', M.prefillSets(tt, pc, histT), [{ minutes: 12, inclinePct: 8.5, speedKmh: 5.2 }]);
+  const old = { session: { startedAt: '2026-12-07T18:00:00+01:00' }, entry: { sets: [{ weightKg: 0, reps: 10 }] } };
+  eq('Laufband als Wdh. eingetragen (Behelf): Planwerte', M.prefillSets(tt, pc, [old]), [{ minutes: 10, inclinePct: 9, speedKmh: 5 }]);
+  const pcEdit = structuredClone(pc);
+  pcEdit.days[0].exercises.at(-1).inclinePct = 10;
+  yes('Geänderte Steigung zählt als neuer Zielwert', !!M.markTargetChanges(pc, pcEdit).days[0].exercises.at(-1).changedAt);
+  const expT = M.buildExport(sc, { full: true });
+  yes('Export mit Ausdauer ist gültig', M.validateFile(expT).ok, M.validateFile(expT).errors.join(' | '));
+
   yes('localISO hat Zeitzone', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(M.localISO()));
   eq('Session-ID ohne Kollision', M.newSessionId({ sessions: { 's-2026-12-06-1800': {} } }, new Date(2026, 11, 6, 18, 0)), 's-2026-12-06-1800-2');
 } catch (e) {
