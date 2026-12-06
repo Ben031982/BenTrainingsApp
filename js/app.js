@@ -219,13 +219,12 @@ function renderPlans() {
 
 // ---------- views: edit plan targets ----------
 
-const PE_FIELDS = [['weightKg', 'kg', 'decimal'], ['sets', 'Sätze', 'numeric'], ['repsMin', 'Wdh. von', 'numeric'], ['repsMax', 'Wdh. bis', 'numeric']];
 const peOrig = () => S.plans[S.planEdit.planId]?.days.find((d) => d.id === S.planEdit.dayId);
 const peChanged = (x, o) => !o || ['sets', 'repsMin', 'repsMax', 'weightKg'].some((k) => x[k] !== o[k]);
 const peDirty = () => { const o = peOrig(); return S.planEdit.day.exercises.some((x, i) => peChanged(x, o?.exercises[i])); };
 
-function pstepper(i, f, value, unit, mode) {
-  return `<div class="step">
+function pstepper(i, f, value, unit, mode, small = false) {
+  return `<div class="step${small ? ' sm' : ''}">
     <button data-act="pdec" data-i="${i}" data-f="${f}" aria-label="${unit} weniger">–</button>
     <label><input class="num" data-change="pnum" data-i="${i}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${f === 'weightKg' ? esc(kg(value)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="pinc" data-i="${i}" data-f="${f}" aria-label="${unit} mehr">+</button>
@@ -247,7 +246,11 @@ function renderPlanEdit() {
       <button class="pehead" data-act="peopen" data-i="${i}" aria-expanded="${open}">
         <span><b>${esc(exName(x.exerciseId))}</b>${changed ? ' <span class="tag warn">geändert</span>' : ''}<br><span class="m small">${esc(targetText(x, x.exerciseId))}</span></span>
         <span class="m">${open ? '⌃' : '⌄'}</span></button>
-      ${open ? `<div class="pegrid">${PE_FIELDS.map(([f, unit, mode]) => pstepper(i, f, x[f], f === 'weightKg' && perHand(x.exerciseId) ? 'kg je Hand' : unit, mode)).join('')}</div>
+      ${open ? `<div class="pegrid">
+          <div class="pefield"><span class="lbl">Gewicht</span>${pstepper(i, 'weightKg', x.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal')}</div>
+          <div class="pefield"><span class="lbl">Anzahl Sätze</span>${pstepper(i, 'sets', x.sets, x.sets === 1 ? 'Satz' : 'Sätze', 'numeric')}</div>
+          <div class="pefield"><span class="lbl">Wiederholungen</span><div class="pereps">${pstepper(i, 'repsMin', x.repsMin, 'von', 'numeric', true)}<span class="m">–</span>${pstepper(i, 'repsMax', x.repsMax, 'bis', 'numeric', true)}</div></div>
+        </div>
         <div class="actfoot"><button class="chip" data-act="pestep" data-i="${i}">Schritt ${kg(stepFor(x.exerciseId))} kg</button>${changed ? `<button class="linklike small" data-act="pereset" data-i="${i}">Zurücksetzen</button>` : ''}</div>` : ''}
     </article>`;
   });
