@@ -35,8 +35,9 @@ def circle(c, r, color, opacity=1):
     return f'<circle cx="{f(c[0])}" cy="{f(c[1])}" r="{f(r)}" fill="{color}"{op}/>'
 
 
-def rect(x, y, w, h, color=GEAR, rx=4):
-    return f'<rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" rx="{rx}" fill="{color}"/>'
+def rect(x, y, w, h, color=GEAR, rx=4, opacity=1):
+    op = f' opacity="{opacity}"' if opacity != 1 else ''
+    return f'<rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" rx="{rx}" fill="{color}"{op}/>'
 
 
 def gear_line(points, width=6):
@@ -115,6 +116,34 @@ def crunch(d, pts):
         return pts
     mid = rot([(136, 96)], (136, 124), 18)[0]
     return [rot([p], (136, 124), 18)[0] if p[1] >= 96 else rot(rot([p], (136, 124), 18), mid, 30)[0] for p in pts]
+
+
+def joint(a, b, la, lb, side=1):
+    """Knee or elbow: the point la from a and lb from b; side picks which of the two solutions."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    d = math.hypot(dx, dy)
+    ux, uy = dx / d, dy / d
+    x = (la * la - lb * lb + d * d) / (2 * d)
+    h = math.sqrt(max(la * la - x * x, 0))
+    return (round(a[0] + ux * x - uy * h * side, 1), round(a[1] + uy * x + ux * h * side, 1))
+
+
+def roll(pts, hip, split_y, a1, a2):
+    """Rolls the upper body in: everything leans a1 around the hip, the part above split_y a2 more."""
+    mid = rot([(hip[0], split_y)], hip, a1)[0]
+    return [rot([q], hip, a1)[0] if q[1] >= split_y else rot(rot([q], hip, a1), mid, a2)[0] for q in pts]
+
+
+def vdumbbell(c, color, opacity=1):
+    """Dumbbell seen from the front: handle upright between the hands."""
+    x, y = c
+    return (line([(x, y - 8), (x, y + 8)], color, 3, opacity)
+            + f'<rect x="{f(x - 6)}" y="{f(y - 12)}" width="12" height="5" rx="1.5" fill="{color}" opacity="{opacity}"/>'
+            + f'<rect x="{f(x - 6)}" y="{f(y + 7)}" width="12" height="5" rx="1.5" fill="{color}" opacity="{opacity}"/>')
+
+
+def floor(x1=90, x2=220):
+    return gear_line([(x1, 168), (x2, 168)], 5)
 
 
 D = {}
@@ -244,6 +273,147 @@ D['laufband-steigung'] = picture(
     {'head': (154, 26), 'lines': [[(150, 92), (152, 42)], [(152, 46), (162, 66), (174, 80)], [(152, 46), (142, 66), (132, 80)], [(150, 92), (168, 114), (180, 132)], [(150, 92), (138, 118), (122, 140)]]},
     None)
 
+# ---------- substitute exercises (descriptions from the Fitnesscoach, 7.12.2026) ----------
+
+# KH-Bankdrücken flach: lying on a flat bench, dumbbells from the chest straight up
+D['kh-bankdruecken-flach'] = picture(
+    [rect(70, 118, 120, 7), gear_line([(96, 125), (96, 168)], 5), gear_line([(170, 125), (170, 168)], 5), floor(70, 230)],
+    {'head': (82, 106), 'lines': [[(98, 112), (168, 112)], [(104, 112), (112, 132), (122, 104)], [(168, 112), (200, 106), (206, 164)]], 'extras': [lambda c, o: dumbbell((123, 100), c, o)]},
+    {'head': (82, 106), 'lines': [[(98, 112), (168, 112)], [(104, 112), (107, 86), (110, 62)], [(168, 112), (200, 106), (206, 164)]], 'extras': [lambda c, o: dumbbell((110, 58), c, o)]},
+    ((136, 100), (128, 58)), -16)
+
+# Hackenschmidt-Kniebeuge: back on the sloped sled, feet forward on the platform, down until the thighs are level
+HK_FOOT, HK_D, HK_N = (226, 152), (-0.574, -0.819), (-0.819, 0.574)
+
+
+def hack(hip):
+    at = lambda k: (round(hip[0] + k * HK_D[0], 1), round(hip[1] + k * HK_D[1], 1))
+    sh, hd = at(52), at(70)
+    kn = joint(hip, HK_FOOT, 32, 31, -1)
+    pad = (round(sh[0] + 5, 1), round(sh[1] - 3, 1))
+    return {'head': hd, 'lines': [[hip, sh], [hip, kn, HK_FOOT], [sh, (round(sh[0] + 16, 1), round(sh[1] + 12, 1)), (round(sh[0] + 8, 1), sh[1])]],
+            'extras': [lambda c, o: circle(pad, 6, c, o)]}
+
+
+HK_START, HK_END = (187.4, 102), (200, 120)
+HK_RAIL = (HK_START[0] + 12 * HK_N[0], HK_START[1] + 12 * HK_N[1])
+D['hackenschmidt-kniebeuge'] = picture(
+    [gear_line([(HK_RAIL[0] - 50 * HK_D[0], HK_RAIL[1] - 50 * HK_D[1]), (HK_RAIL[0] + 115 * HK_D[0], HK_RAIL[1] + 115 * HK_D[1])], 8),
+     gear_line([(208, 160), (246, 153)], 7), floor(110, 250)],
+    hack(HK_START), hack(HK_END),
+    ((172, 36), (186, 58)), -10)
+
+# Latzug Maschine: separate handles on levers, from overhead down to the upper chest
+D['latzug-maschine'] = picture(
+    seat(110, 160, 128) + [rect(156, 112, 24, 7), gear_line([(88, 168), (88, 6), (112, 6)], 6)],
+    {'head': (132, 52), 'lines': [[(132, 124), (132, 68)], [(132, 70), (130, 42), (128, 18)], [(132, 124), (172, 125), (174, 162)]],
+     'extras': [lambda c, o: handle((128, 14), c, o), lambda c, o: line([(124, 14), (106, 8)], c, 4, o)]},
+    {'head': (132, 52), 'lines': [[(132, 124), (132, 68)], [(132, 70), (118, 94), (142, 76)], [(132, 124), (172, 125), (174, 162)]],
+     'extras': [lambda c, o: handle((146, 74), c, o), lambda c, o: line([(142, 72), (106, 8)], c, 4, o)]},
+    ((160, 20), (160, 66)), 0)
+
+# Beinbeugen liegend: face down, pad over the heels, heels towards the bottom
+D['beinbeugen-liegend'] = picture(
+    [rect(56, 112, 140, 7), gear_line([(80, 119), (80, 168)], 5), gear_line([(176, 119), (176, 168)], 5), floor(60, 250)],
+    {'head': (70, 100), 'lines': [[(86, 106), (150, 108)], [(88, 108), (90, 132)], [(150, 108), (196, 108), (232, 108)]], 'extras': [lambda c, o: circle((230, 99), 7, c, o)]},
+    {'head': (70, 100), 'lines': [[(86, 106), (150, 108)], [(88, 108), (90, 132)], [(150, 108), (196, 108), (186, 76)]], 'extras': [lambda c, o: circle((176, 80), 7, c, o)]},
+    ((242, 92), (196, 64)), -22)
+
+# Seitheben KH: front view, dumbbells from the thighs out to shoulder height
+D['seitheben-kh'] = picture(
+    [floor(100, 200)],
+    {'head': (150, 34), 'lines': [[(150, 50), (150, 116)], [(150, 56), (130, 60), (126, 86), (124, 108)], [(150, 56), (170, 60), (174, 86), (176, 108)], [(150, 116), (138, 164)], [(150, 116), (162, 164)]],
+     'extras': [lambda c, o: vdumbbell((124, 110), c, o), lambda c, o: vdumbbell((176, 110), c, o)]},
+    {'head': (150, 34), 'lines': [[(150, 50), (150, 116)], [(150, 56), (128, 58), (104, 62), (82, 60)], [(150, 56), (172, 58), (196, 62), (218, 60)], [(150, 116), (138, 164)], [(150, 116), (162, 164)]],
+     'extras': [lambda c, o: vdumbbell((80, 60), c, o), lambda c, o: vdumbbell((220, 60), c, o)]},
+    ((114, 108), (84, 76)), -18)
+
+# Trizeps Kabel Stange: bar from chest height down to the thighs, elbows at the body
+D['trizeps-kabel-stange'] = picture(
+    [floor(100, 200), gear_line([(196, 4), (196, 168)], 6), circle((190, 10), 6, GEAR)],
+    {'head': (140, 34), 'lines': [[(140, 102), (140, 50)], [(140, 54), (144, 82), (164, 62)], [(140, 102), (142, 134), (140, 164)]], 'extras': [lambda c, o: handle((166, 60), c, o), lambda c, o: line([(166, 60), (188, 12)], c, 1.5, o)]},
+    {'head': (140, 34), 'lines': [[(140, 102), (140, 50)], [(140, 54), (144, 82), (154, 112)], [(140, 102), (142, 134), (140, 164)]], 'extras': [lambda c, o: handle((156, 114), c, o), lambda c, o: line([(156, 114), (188, 12)], c, 1.5, o)]},
+    ((178, 70), (168, 114)), -12)
+
+# Bizepscurls Kabel: low pulley, bar from the thighs to the shoulders
+D['bizepscurls-kabel'] = picture(
+    [floor(100, 210), gear_line([(202, 96), (202, 168)], 6), circle((196, 160), 6, GEAR)],
+    {'head': (150, 36), 'lines': [[(150, 104), (150, 52)], [(150, 56), (150, 82), (154, 110)], [(150, 104), (152, 136), (150, 164)]], 'extras': [lambda c, o: handle((156, 112), c, o), lambda c, o: line([(156, 112), (194, 160)], c, 1.5, o)]},
+    {'head': (150, 36), 'lines': [[(150, 104), (150, 52)], [(150, 56), (150, 82), (170, 60)], [(150, 104), (152, 136), (150, 164)]], 'extras': [lambda c, o: handle((172, 58), c, o), lambda c, o: line([(172, 58), (194, 160)], c, 1.5, o)]},
+    ((170, 110), (182, 66)), 16)
+
+# Rumänisches Kreuzheben KH: hips back, straight back leans forward, dumbbells close to the legs
+D['rumaenisches-kreuzheben-kh'] = picture(
+    [floor(90, 230)],
+    {'head': (150, 34), 'lines': [[(150, 102), (150, 50)], [(150, 54), (151, 80), (153, 104)], [(150, 102), (155, 134), (150, 164)]], 'extras': [lambda c, o: dumbbell((154, 108), c, o)]},
+    {'head': (189, 78), 'lines': [[(126, 108), (173, 86)], [(173, 90), (170, 114), (166, 136)], [(126, 108), (143, 136), (150, 164)]], 'extras': [lambda c, o: dumbbell((166, 140), c, o)]},
+    ((166, 30), (204, 70)), 20)
+
+# Schrägbank Maschine: seated on the incline, handles from the upper chest up and forward
+D['schraegbank-maschine'] = picture(
+    [gear_line([(92, 68), (152, 128)], 9), rect(148, 124, 40, 7), gear_line([(168, 131), (168, 168)], 5), floor(70, 210), gear_line([(76, 168), (76, 30)], 6)],
+    {'head': (92, 60), 'lines': [[(150, 120), (104, 76)], [(106, 80), (108, 108), (128, 90)], [(150, 120), (190, 118), (204, 162)]], 'extras': [lambda c, o: handle((132, 88), c, o)]},
+    {'head': (92, 60), 'lines': [[(150, 120), (104, 76)], [(106, 80), (126, 62), (146, 44)], [(150, 120), (190, 118), (204, 162)]], 'extras': [lambda c, o: handle((150, 41), c, o)]},
+    ((142, 96), (158, 50)), -16)
+
+# Rudern Maschine brustgestützt: chest on the pad, handles from arms' length back beside the body
+D['rudern-maschine-brustgestuetzt'] = picture(
+    seat(98, 146, 128) + [rect(133, 62, 7, 50), gear_line([(136, 112), (136, 128)], 5), gear_line([(214, 168), (214, 56)], 6)],
+    {'head': (129, 50), 'lines': [[(120, 124), (128, 66)], [(128, 70), (158, 74), (188, 78)], [(120, 124), (160, 128), (166, 162)]], 'extras': [lambda c, o: handle((192, 78), c, o)]},
+    {'head': (129, 50), 'lines': [[(120, 124), (128, 66)], [(128, 70), (102, 86), (130, 92)], [(120, 124), (160, 128), (166, 162)]], 'extras': [lambda c, o: handle((134, 92), c, o)]},
+    ((190, 66), (152, 86)), 14)
+
+# KH-Schulterdrücken sitzend: steep backrest, dumbbells from shoulder height overhead
+D['kh-schulterdruecken-sitzend'] = picture(
+    seat(116, 166, 124, 116, 44),
+    {'head': (130, 46), 'lines': [[(132, 120), (130, 62)], [(130, 64), (148, 86), (146, 58)], [(132, 120), (168, 121), (174, 160)]], 'extras': [lambda c, o: dumbbell((146, 54), c, o)]},
+    {'head': (130, 46), 'lines': [[(132, 120), (130, 62)], [(130, 64), (140, 38), (142, 16)], [(132, 120), (168, 121), (174, 160)]], 'extras': [lambda c, o: dumbbell((142, 12), c, o)]},
+    ((166, 52), (162, 16)), 10)
+
+# Bulgarische Split-Kniebeuge: rear foot on the bench, front knee to about 90 degrees
+BS_FOOT = (104, 116)
+D['bulgarische-split-kniebeuge'] = picture(
+    [rect(62, 120, 54, 7), gear_line([(89, 127), (89, 168)], 5), floor(60, 220)],
+    {'head': (158, 34), 'lines': [[(158, 102), (158, 50)], [(158, 54), (159, 78), (160, 100)], [(158, 102), (168, 133), (172, 164)], [(158, 102), joint((158, 102), BS_FOOT, 32, 32, -1), BS_FOOT]],
+     'extras': [lambda c, o: dumbbell((160, 104), c, o)]},
+    {'head': (146, 64), 'lines': [[(144, 132), (146, 80)], [(146, 84), (148, 106), (150, 126)], [(144, 132), (176, 132), (172, 164)], [(144, 132), joint((144, 132), BS_FOOT, 32, 32, -1), BS_FOOT]],
+     'extras': [lambda c, o: dumbbell((150, 128), c, o)]},
+    ((190, 36), (186, 74)), 12)
+
+# Scott Curls KH einarmig: one dumbbell, upper arm on the sloped pad
+D['scott-curls-kh-einarmig'] = picture(
+    seat(94, 144, 128) + [gear_line([(126, 80), (166, 108)], 8), gear_line([(166, 108), (166, 168)], 5)],
+    {'head': (114, 52), 'lines': [[(112, 124), (114, 68)], [(114, 70), (156, 98), (184, 126)], [(112, 124), (150, 126), (154, 162)]], 'extras': [lambda c, o: dumbbell((188, 130), c, o)]},
+    {'head': (114, 52), 'lines': [[(112, 124), (114, 68)], [(114, 70), (156, 98), (150, 66)], [(112, 124), (150, 126), (154, 162)]], 'extras': [lambda c, o: dumbbell((149, 61), c, o)]},
+    ((198, 120), (162, 58)), 26)
+
+# Kabel-Crunch kniend: rope behind the head, hips still, roll the upper body down towards the knees
+KC_HIP = (146, 130)
+
+
+def kc(a1, a2):
+    r = lambda pts: roll(pts, KC_HIP, 104, a1, a2)
+    hand = r([(152, 58)])[0]
+    return {'head': r([(146, 62)])[0], 'lines': [r([(146, 130), (146, 104), (146, 78)]), r([(146, 82), (160, 70), (152, 58)]), [KC_HIP, (146, 162), (112, 164)]],
+            'extras': [lambda c, o: line([hand, (226, 12)], c, 1.5, o)]}
+
+
+D['kabel-crunch-kniend'] = picture(
+    [floor(90, 240), gear_line([(232, 6), (232, 168)], 6), circle((226, 12), 6, GEAR)],
+    kc(0, 0), kc(28, 62),
+    (roll([(146, 48)], KC_HIP, 104, 0, 0)[0], roll([(146, 48)], KC_HIP, 104, 28, 62)[0]), -18)
+
+# Crosstrainer: one picture; upright on the pedals, hands on the moving handles
+D['crosstrainer'] = picture(
+    [gear_line([(70, 160), (222, 160)], 7), gear_line([(214, 160), (214, 58)], 6), rect(204, 46, 30, 12),
+     gear_line([(190, 62), (212, 150)], 5), gear_line([(168, 76), (212, 150)], 5),
+     gear_line([(132, 150), (212, 156)], 4), gear_line([(184, 143), (212, 156)], 4)],
+    None,
+    {'head': (152, 26), 'lines': [[(152, 90), (152, 42)], [(152, 46), (170, 62), (188, 66)], [(152, 46), (152, 70), (168, 78)],
+                                  [(152, 90), (144, 118), (130, 146)], [(152, 90), (172, 112), (184, 140)]],
+     'extras': [lambda c, o: rect(120, 147, 22, 5, c, 2), lambda c, o: rect(174, 140, 22, 5, c, 2)]},
+    None)
+
 NAMES = {
     'bankdruecken-geraet': ('Bankdrücken Gerät', 'total'),
     'beinpresse': ('Beinpresse', 'total'),
@@ -262,6 +432,21 @@ NAMES = {
     'trizeps-seil': ('Trizeps Seil', 'total'),
     'crunch-geraet': ('Crunch Gerät', 'total'),
     'laufband-steigung': ('Laufband Steigung', 'cardio'),
+    'kh-bankdruecken-flach': ('KH-Bankdrücken flach', 'perHand'),
+    'hackenschmidt-kniebeuge': ('Hackenschmidt-Kniebeuge', 'total'),
+    'latzug-maschine': ('Latzug Maschine', 'total'),
+    'beinbeugen-liegend': ('Beinbeugen liegend', 'total'),
+    'seitheben-kh': ('Seitheben KH', 'perHand'),
+    'trizeps-kabel-stange': ('Trizeps Kabel Stange', 'total'),
+    'bizepscurls-kabel': ('Bizepscurls Kabel', 'total'),
+    'rumaenisches-kreuzheben-kh': ('Rumänisches Kreuzheben KH', 'perHand'),
+    'schraegbank-maschine': ('Schrägbank Maschine', 'total'),
+    'rudern-maschine-brustgestuetzt': ('Rudern Maschine brustgestützt', 'total'),
+    'kh-schulterdruecken-sitzend': ('KH-Schulterdrücken sitzend', 'perHand'),
+    'bulgarische-split-kniebeuge': ('Bulgarische Split-Kniebeuge', 'perHand'),
+    'scott-curls-kh-einarmig': ('Scott Curls KH einarmig', 'perHand'),
+    'kabel-crunch-kniend': ('Kabel-Crunch kniend', 'total'),
+    'crosstrainer': ('Crosstrainer', 'cardio'),
 }
 
 # technique sentence per exercise, from the Fitnesscoach (7.12.2026); used as note where none exists
@@ -283,6 +468,21 @@ TIPS = {
     'trizeps-seil': 'Ellbogen eng am Körper.',
     'crunch-geraet': 'Aus dem Bauch einrollen, nicht mit den Armen ziehen.',
     'laufband-steigung': 'Nicht festhalten, normale Schrittlänge.',
+    'kh-bankdruecken-flach': 'Schulterblätter zusammen, Ellbogen etwa 45° zum Körper.',
+    'hackenschmidt-kniebeuge': 'Fersen bleiben auf der Plattform, Knie Richtung Fußspitzen.',
+    'latzug-maschine': 'Brust raus, mit den Ellbogen nach unten ziehen, nicht nach hinten lehnen.',
+    'beinbeugen-liegend': 'Hüfte bleibt auf dem Polster, langsam zurück.',
+    'seitheben-kh': 'Schultern unten lassen, nicht höher als Schulterhöhe.',
+    'trizeps-kabel-stange': 'Ellbogen bleiben eng am Körper und bewegen sich nicht.',
+    'bizepscurls-kabel': 'Ellbogen am Körper, kein Schwung aus dem Rücken.',
+    'rumaenisches-kreuzheben-kh': 'Rücken bleibt gerade, Hanteln nah an den Beinen.',
+    'schraegbank-maschine': 'Schulterblätter zusammen, Schultern nicht abheben.',
+    'rudern-maschine-brustgestuetzt': 'Brust bleibt am Polster, Schulterblätter zusammenziehen.',
+    'kh-schulterdruecken-sitzend': 'Rücken an der Lehne, nicht ins Hohlkreuz.',
+    'bulgarische-split-kniebeuge': 'Oberkörper aufrecht, vorderes Knie über dem Fuß.',
+    'scott-curls-kh-einarmig': 'Unten nicht ganz durchstrecken, kein Schwung.',
+    'kabel-crunch-kniend': 'Aus dem Bauch einrollen, Hüfte bleibt ruhig, nicht mit den Armen ziehen.',
+    'crosstrainer': 'Aufrecht bleiben, nicht nach vorn auf die Griffe lehnen.',
 }
 
 
