@@ -135,7 +135,9 @@ h2 { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; }
 .places { line-height: 1.35; }
 .li.pkg { flex-wrap: wrap; }
 .areafield { display: flex; align-items: center; gap: 10px; width: 100%; }
-.areafield .field { min-height: 40px; }
+.areafield .field { min-height: 40px; flex: 1; }
+.areafield .lbl { flex: none; min-width: 58px; }
+.areafield .chip { flex: none; }
 
 /* edit plan targets */
 .v-planedit { padding-bottom: calc(var(--sab) + 92px); }

@@ -1074,7 +1074,8 @@ function renderMore() {
           ? `<button class="chip" data-act="unarchive" data-id="${esc(p.id)}">Zurückholen</button><button class="chip danger" data-act="delplan" data-id="${esc(p.id)}">Löschen</button>`
           : `<button class="chip" data-act="archive" data-id="${esc(p.id)}">Archivieren</button>`}</span>
         ${p.status === 'archived' ? '' : `<label class="areafield"><span class="lbl">Bereich</span><input class="field" list="arealist" data-change="planarea" data-id="${esc(p.id)}" value="${esc(M.areaOf(p))}" maxlength="${M.AREA_MAX}" autocomplete="off" aria-label="Bereich von ${esc(p.name)}"></label>
-          <label class="areafield"><span class="lbl">Gilt bis</span><input class="field" type="date" data-change="planend" data-id="${esc(p.id)}" value="${esc(p.endDate || '')}" min="${esc(p.startDate)}" aria-label="${esc(p.name)} gilt bis"></label>`}</div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
+          <div class="areafield"><label class="lbl" for="end-${esc(p.id)}">Gilt bis</label><input id="end-${esc(p.id)}" class="field" type="date" data-change="planend" data-id="${esc(p.id)}" value="${esc(p.endDate || '')}" min="${esc(p.startDate)}" aria-label="${esc(p.name)} gilt bis">${p.endDate
+            ? `<button class="chip" data-act="clearend" data-id="${esc(p.id)}" aria-label="Ende von ${esc(p.name)} entfernen">Entfernen</button>` : ''}</div>`}</div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
       <datalist id="arealist">${[...new Set(['Gym', 'Zuhause', 'Ausdauer', ...Object.values(S.plans).map(M.areaOf)])].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
       ${plans.some((p) => p.status !== 'archived') ? '<span class="m small">Pakete mit gleichem Bereich stehen auf der Pläne-Seite zusammen und haben ein gemeinsames Wochenziel. Die Serie zählt nur „Gym“. Mit „Gilt bis“ erinnert die App 3 Tage vorher ans nächste Paket.</span>' : ''}
     </section>
@@ -1360,6 +1361,8 @@ const ACT = {
     const s = S.sessions[id];
     await sendFile(M.buildExport(S, { sessionIds: [id] }), `training-${M.dateOf(s.startedAt)}-${slug(s.dayName)}.json`, 'Training geteilt');
   },
+  // iOS's own "Zurücksetzen" in the date picker only restores the old value, so removing gets its own button
+  clearend({ id }) { return CHANGE.planend({ dataset: { id }, value: '' }); },
   async askpackage({ id }) {
     const plan = S.plans[id];
     if (!plan) return;
