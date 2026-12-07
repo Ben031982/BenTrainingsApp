@@ -281,6 +281,35 @@ try {
   eq('Übung im Plan: Bereich und Tag', M.exercisePlaces(sar, 'beinpresse').map((x) => `${x.area} ${x.day.name}`), ['Gym Plan A']);
   eq('Ersatzübung: wofür sie einspringt', M.exercisePlaces(sar, 'crosstrainer').map((x) => [x.area, x.day.name, x.replaces]), [['Ausdauer', 'Rudern zuhause', 'rudergeraet']]);
   eq('Übung in keinem aktiven Plan', M.exercisePlaces(sar, 'gibt-es-nicht'), []);
+  // history list grouped by plan day, then substitutes, then exercises in no plan
+  const grp = M.exerciseGroups(sar, ['crosstrainer', 'latzug', 'gibt-es-nicht', 'beinpresse', 'bankdruecken-geraet']);
+  eq('Übungsliste: Gruppen in Bereichs- und Planreihenfolge', grp.map((g) => (g.kind === 'day' ? `${g.area} ${g.day.name}` : g.kind)), ['Gym Plan A', 'alt', 'none']);
+  eq('Übungsliste: Reihenfolge wie im Plan', grp[0].items.map((x) => x.id), ['bankdruecken-geraet', 'beinpresse', 'latzug']);
+  eq('Übungsliste: Ersatz mit Planübung', grp[1].items, [{ id: 'crosstrainer', replaces: 'rudergeraet' }]);
+
+  // check-in before training and "sent to the coach"
+  const ci = M.finishSession({ ...ar, soreness: 3, energy: 4 }, '2026-12-13T10:20:00+01:00');
+  eq('Kurzabfrage wird gespeichert', [ci.soreness, ci.energy], [3, 4]);
+  yes('Ohne Kurzabfrage keine Felder', !('soreness' in srs) && !('energy' in srs));
+  const sh = fresh();
+  M.applyImport(sh, vr.data);
+  sh.sessions[ci.id] = ci;
+  const ci2 = { ...ci, id: 's-2026-12-15-1000', startedAt: '2026-12-15T10:00:00+01:00', endedAt: '2026-12-15T10:20:00+01:00' };
+  sh.sessions[ci2.id] = ci2;
+  sh.sessions['s-gf'] = { id: 's-gf', source: 'gainsfire', dayName: 'Alt', startedAt: '2026-11-01T18:00:00+01:00', exercises: [] };
+  eq('Neue Trainings: nur App-Trainings, älteste zuerst', M.unsharedSessions(sh).map((s) => s.id), [ci.id, ci2.id]);
+  eq('Als geteilt markieren', M.markShared(sh, [ci.id], '2026-12-13T11:00:00+01:00').map((s) => s.sharedAt), ['2026-12-13T11:00:00+01:00']);
+  eq('Danach ist nur noch eins neu', M.buildExport(sh, { unshared: true }).sessions.map((s) => s.id), [ci2.id]);
+  yes('Export für Coach ohne sharedAt', M.buildExport(sh).sessions.every((s) => !('sharedAt' in s)));
+  yes('Sicherung behält sharedAt', M.buildExport(sh, { full: true }).sessions.some((s) => s.sharedAt));
+  const vci = M.validateFile(M.buildExport(sh, { full: true }));
+  yes('Sicherung mit Kurzabfrage ist gültig', vci.ok, vci.errors.join(' | '));
+  const bad = M.buildExport(sh);
+  Object.assign(bad.sessions[0], { soreness: 11, energy: 0 });
+  const badErr = M.validateFile(bad).errors.join(' | ');
+  yes('Muskelkater über 10 wird erkannt', badErr.includes('soreness'), badErr);
+  yes('Tagesform 0 wird erkannt', badErr.includes('energy'), badErr);
+
   const sw = structuredClone(sar);
   sw.plans[rowId].area = 'Zuhause';
   eq('Eigener Bereich gilt', M.areas(sw).map((a) => a.name), ['Gym', 'Zuhause']);

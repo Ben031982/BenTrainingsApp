@@ -8,11 +8,12 @@ const S = {
   exercises: {}, plans: {}, sessions: {}, meta: {},
   active: null,          // training in progress
   view: 'plans', sub: null,
-  histTab: 'sess', open: {}, exportRange: '4w',
+  histTab: 'sess', open: {}, exportRange: 'new',
   detail: null,          // plan day shown in the detail view: { p, d }
   areaSort: false,       // plans page: ordering the areas
   pasteText: '', importDraft: null, showLog: false, persisted: null,
   modal: null, toast: null, pic: null,
+  checkin: null,         // quick check before a training: { p, d, short, soreness, energy }
   planEdit: null,        // { planId, dayId, day (draft copy), open }
   updateReady: false,    // a new version took over in the background; reload to use it
 };
@@ -140,12 +141,13 @@ function persistStorage() {
 
 // ---------- share, copy ----------
 
-async function shareJson(obj, filename) {
+/** Shares a JSON file (with an optional message, e.g. the request to the coach); falls back to a download. */
+async function shareJson(obj, filename, message = '') {
   const text = JSON.stringify(obj, null, 2);
   const file = new File([text], filename, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: filename });
+      await navigator.share({ files: [file], title: filename, ...(message ? { text: message } : {}) });
       return 'shared';
     } catch (e) {
       if (e.name === 'AbortError') return 'aborted';
@@ -202,6 +204,26 @@ function renderModal() {
   </div>`;
 }
 
+/** Quick check before a training: soreness 0–10 and how you feel 1–5, two taps, then it starts. */
+const CHECKIN = [
+  { k: 'soreness', label: 'Muskelkater', from: 0, to: 10, lo: '0 = keiner', hi: '10 = stark' },
+  { k: 'energy', label: 'Tagesform', from: 1, to: 5, lo: '1 = schlapp', hi: '5 = top' },
+];
+function renderCheckin() {
+  const c = S.checkin;
+  if (!c) return '';
+  const day = S.plans[c.p]?.days.find((q) => q.id === c.d);
+  if (!day) return '';
+  return `<div class="dim" data-act="cicancel"></div><div class="sheet checkin" role="dialog" aria-modal="true" aria-label="Kurzabfrage vor dem Training">
+    <div class="ah"><b>${esc(day.name)}${c.short ? ' · Kurz' : ''}</b><button class="linklike small" data-act="cicancel">Abbrechen</button></div>
+    ${CHECKIN.map((q) => `<div class="cirow"><div class="ah"><b>${q.label}</b><span class="m small">${q.lo} · ${q.hi}</span></div>
+      <div class="ciscale" style="--n:${q.to - q.from + 1}">${Array.from({ length: q.to - q.from + 1 }, (_, i) => q.from + i)
+        .map((n) => `<button class="ci ${c[q.k] === n ? 'on' : ''}" data-act="ci" data-k="${q.k}" data-v="${n}" aria-label="${q.label} ${n}" aria-pressed="${c[q.k] === n}">${n}</button>`).join('')}</div></div>`).join('')}
+    <button class="btn" data-act="ciskip">${CHECKIN.some((q) => c[q.k] != null) ? 'Starten' : 'Ohne Angabe starten'}</button>
+  </div>`;
+}
+const checkinText = (s) => [s.soreness != null ? `Muskelkater ${s.soreness}` : '', s.energy != null ? `Tagesform ${s.energy}` : ''].filter(Boolean).join(' · ');
+
 // ---------- views: plans ----------
 
 function backupReminder() {
@@ -242,7 +264,9 @@ function renderWeekCard(list, sess) {
     return `<div class="warea">${multi ? `<span class="m small">${esc(a.name)}</span>` : ''}
       <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${ok ? 'ok' : ''}">${Math.min(wk.count, 99)} von ${a.goal}${ok ? ' ✓' : ''}</span></div></div>`;
   }).join('');
-  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}</section>`;
+  // on days without energy: the short version counts just the same
+  const hint = st.done ? '' : `<span class="m small">Auch Kurz · ${SHORT_N} zählt fürs Wochenziel.</span>`;
+  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}</section>`;
 }
 
 /** "8 Übungen · 22 Sätze", for a single cardio exercise its values. */
@@ -596,7 +620,7 @@ function renderRest() {
   </div>`;
 }
 
-function startTraining(planId, dayId, short = false) {
+function startTraining(planId, dayId, short = false, check = {}) {
   unlockAudio();
   const plan = S.plans[planId];
   const day = plan.days.find((d) => d.id === dayId);
@@ -613,7 +637,8 @@ function startTraining(planId, dayId, short = false) {
       skipped: false, note: '', showNote: false,
     })),
   };
-  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name, short });
+  for (const q of CHECKIN) if (check[q.k] != null) S.active[q.k] = check[q.k];
+  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name, short, soreness: check.soreness, energy: check.energy });
   S.view = 'training';
   saveActive();
   awake();
@@ -704,6 +729,13 @@ function sessionLine(s) {
   return parts.join(' · ');
 }
 
+/** "An Coach senden": all trainings the coach has not got yet; once sent, sharing this one again. */
+function sendButton(s) {
+  const n = M.unsharedSessions(S).length;
+  if (!n) return `<span class="m small center">Beim Coach ✓</span><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Nochmal teilen</button>`;
+  return `<button class="btn p" data-act="sendcoach">An Coach senden${n > 1 ? ` (${n} neu)` : ''}</button>`;
+}
+
 function renderFinish() {
   const s = S.sessions[S.sub];
   if (!s) { S.view = 'plans'; return renderPlans(); }
@@ -719,7 +751,7 @@ function renderFinish() {
   if (rows.length) h += `<div class="card list">${rows.join('')}</div>`;
   h += `<label class="lbl" for="snote">Notiz zum Training</label>
     <textarea id="snote" class="ta" data-bind="snote" placeholder="z. B. Schulter gezwickt, wenig geschlafen">${esc(s.note || '')}</textarea>
-    <button class="btn p" data-act="sharesession" data-id="${esc(s.id)}">Für Fitnesscoach teilen</button>
+    ${sendButton(s)}
     <button class="btn g" data-act="go" data-v="plans">Fertig</button>`;
   return h;
 }
@@ -732,10 +764,16 @@ function renderHistory() {
     <div class="seg"><button class="${S.histTab === 'sess' ? 'on' : ''}" data-act="histtab" data-t="sess">Trainings</button><button class="${S.histTab === 'ex' ? 'on' : ''}" data-act="histtab" data-t="ex">Übungen</button></div>`;
   if (!sess.length) return h + '<div class="card empty"><b>Noch keine Trainings</b><p class="m">Nach dem ersten Training siehst du hier deinen Verlauf. Alte Gainsfire-Trainings kannst du unter „Daten“ importieren.</p></div>';
   if (S.histTab === 'ex') {
-    const rows = Object.values(S.exercises).map((e) => ({ e, h: M.exerciseHistory(sess, e.id) })).filter((r) => r.h.length)
-      .sort((a, b) => M.ms(b.h[0].session.startedAt) - M.ms(a.h[0].session.startedAt));
-    h += `<div class="card list">${rows.map(({ e, h: hh }) => `<button class="li tap" data-act="exdetail" data-id="${esc(e.id)}">
-      <span><b>${esc(e.name)}</b><br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button>`).join('')}</div>`;
+    // grouped by plan day (order as in the plan), then substitutes, then exercises in no plan (newest first)
+    const hist = new Map(Object.keys(S.exercises).map((id) => [id, M.exerciseHistory(sess, id)]).filter(([, hh]) => hh.length));
+    const ids = [...hist.keys()].sort((a, b) => M.ms(hist.get(b)[0].session.startedAt) - M.ms(hist.get(a)[0].session.startedAt));
+    const title = (g) => (g.kind === 'day' ? `${g.area} · ${g.day.name}${g.multi ? ` (${g.plan.name})` : ''}` : g.kind === 'alt' ? 'Ersatzübungen' : 'Nicht mehr im Plan');
+    h += M.exerciseGroups(S, ids).map((g) => `<section class="group"><div class="ghead"><span class="gname small2">${esc(title(g))}</span></div>
+      <div class="card list">${g.items.map(({ id, replaces }) => {
+        const hh = hist.get(id);
+        return `<div class="li hrow">${picThumb(id, exName(id), 'xs')}<button class="tap hrowmain" data-act="exdetail" data-id="${esc(id)}">
+          <span><b>${esc(exName(id))}</b>${replaces ? `<br><span class="m small">für ${esc(exName(replaces))}</span>` : ''}<br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button></div>`;
+      }).join('')}</div></section>`).join('');
   } else {
     // the count and the goal are those of the streak area (Gym); other trainings show as outlined days
     const list = M.areas(S);
@@ -853,18 +891,52 @@ function renderSession() {
   if (!s) { S.view = 'history'; return renderHistory(); }
   const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span></header>
+    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span>${checkinText(s) ? `<br><span class="m small">${esc(checkinText(s))}</span>` : ''}</header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
     <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
       <span class="right">${x.skipped ? '<span class="m">übersprungen</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${st.reps}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
     <div class="row2"><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Teilen</button><button class="btn danger" data-act="delsession" data-id="${esc(s.id)}">Löschen</button></div>`;
 }
 
+// ---------- send to the coach ----------
+
+/** The request that goes with the trainings, so the coach knows what to do. */
+function coachText(sessions) {
+  const first = sessions[0];
+  const last = sessions[sessions.length - 1];
+  const days = [...new Set(sessions.map((s) => s.dayName))].join(', ');
+  const what = sessions.length === 1
+    ? `Mein Training vom ${fmtDayLong(first.startedAt)} (${days}).`
+    : M.dateOf(first.startedAt) === M.dateOf(last.startedAt)
+      ? `${sessions.length} Trainings vom ${fmtShort(first.startedAt)} (${days}).`
+      : `${sessions.length} Trainings vom ${fmtShort(first.startedAt)} bis ${fmtShort(last.startedAt)} (${days}).`;
+  const check = sessions.some((s) => s.soreness != null || s.energy != null)
+    ? ' Muskelkater (soreness, 0–10) und Tagesform (energy, 1–5) stehen je Training dabei.' : '';
+  return `${what} Bitte auswerten: Passen Gewichte und Zielwerte, soll ich etwas ändern?${check}`;
+}
+
+/** Remembers that these trainings are with the coach, so "An Coach senden" only sends new ones. */
+async function markSent(sessions) {
+  const before = sessions.map((s) => S.sessions[s.id]);
+  const recs = M.markShared(S, sessions.map((s) => s.id));
+  if (!recs.length) return;
+  if (!(await putRecords({ sessions: recs }, 'Als gesendet merken'))) for (const b of before) if (b) S.sessions[b.id] = b;
+}
+
+/** Shares an export file with the request text; remembers the trainings as sent unless cancelled. */
+async function sendFile(file, filename, what) {
+  const r = await shareJson(file, filename, coachText(file.sessions));
+  log('info', what, { sessions: file.sessions.length, result: r });
+  if (r !== 'aborted') { await markSent(file.sessions); render(); }
+  return r;
+}
+
 // ---------- views: data ----------
 
-function exportFrom() {
-  if (S.exportRange === 'all') return null;
-  return M.addDays(M.localDate(), S.exportRange === '4w' ? -28 : -91);
+function exportOpts() {
+  if (S.exportRange === 'new') return { unshared: true };
+  if (S.exportRange === 'all') return {};
+  return { from: M.addDays(M.localDate(), S.exportRange === '4w' ? -28 : -91) };
 }
 
 function renderImportPreview() {
@@ -896,8 +968,8 @@ function renderImportPreview() {
 }
 
 function renderData() {
-  const from = exportFrom();
-  const inRange = Object.values(S.sessions).filter((s) => !from || M.dateOf(s.startedAt) >= from).sort((a, b) => M.ms(a.startedAt) - M.ms(b.startedAt));
+  const inRange = M.buildExport(S, exportOpts()).sessions;
+  const nNew = M.unsharedSessions(S).length;
   const last = S.meta.lastBackupAt;
   return `<header class="ah"><h1>Daten</h1></header>
     <section class="card stackc"><b>Plan oder Daten einfügen</b>
@@ -908,8 +980,8 @@ function renderData() {
     ${renderImportPreview()}
     ${renderPicsCard()}
     <section class="card stackc"><b>Export für Fitnesscoach</b>
-      <div class="seg"><button class="${S.exportRange === '4w' ? 'on' : ''}" data-act="range" data-r="4w">4 Wochen</button><button class="${S.exportRange === '3m' ? 'on' : ''}" data-act="range" data-r="3m">3 Monate</button><button class="${S.exportRange === 'all' ? 'on' : ''}" data-act="range" data-r="all">Alles</button></div>
-      <span class="m small">${inRange.length ? `${plural(inRange.length, 'Training', 'Trainings')} · ${fmtShort(inRange[0].startedAt)}–${fmtShort(inRange[inRange.length - 1].startedAt)}` : 'Keine Trainings im Zeitraum'}</span>
+      <div class="seg"><button class="${S.exportRange === 'new' ? 'on' : ''}" data-act="range" data-r="new">Neue (${nNew})</button><button class="${S.exportRange === '4w' ? 'on' : ''}" data-act="range" data-r="4w">4 Wochen</button><button class="${S.exportRange === '3m' ? 'on' : ''}" data-act="range" data-r="3m">3 Monate</button><button class="${S.exportRange === 'all' ? 'on' : ''}" data-act="range" data-r="all">Alles</button></div>
+      <span class="m small">${inRange.length ? `${plural(inRange.length, 'Training', 'Trainings')} · ${fmtShort(inRange[0].startedAt)}–${fmtShort(inRange[inRange.length - 1].startedAt)}` : S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Keine Trainings im Zeitraum'}. Mit Anfragetext; danach gelten die Trainings als gesendet.</span>
       <div class="row2"><button class="btn p" data-act="shareexport">Teilen …</button><button class="btn" data-act="copyexport">Kopieren</button></div>
     </section>
     <section class="card stackc"><b>Sicherung</b>
@@ -1009,7 +1081,7 @@ function render() {
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
   const tabs = S.view === 'training' || S.view === 'planedit' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
-  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderCheckin()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
 }
 
@@ -1038,6 +1110,12 @@ function tick() {
 // ---------- actions ----------
 
 /** The app's own files (same list as SHELL in sw.js), refreshed by "Nach Update suchen". */
+function openCheckin(p, d, short) {
+  unlockAudio(); // the tap that opens the check-in counts as the user gesture for the rest sound
+  S.checkin = { p, d, short: !!short, soreness: null, energy: null };
+  render();
+}
+
 const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/log.js'];
 
 const ACT = {
@@ -1067,13 +1145,28 @@ const ACT = {
         text: `${S.active.dayName}, seit ${fmtTime(S.active.startedAt)} Uhr. Fortsetzen oder verwerfen und neu starten?`,
         buttons: [
           { label: 'Fortsetzen', style: 'p', fn: () => ACT.resume() },
-          { label: 'Verwerfen und neu starten', style: 'danger', fn: () => { discardActive(); startTraining(p, d, !!short); } },
+          { label: 'Verwerfen und neu starten', style: 'danger', fn: () => { discardActive(); openCheckin(p, d, short); } },
           { label: 'Abbrechen' },
         ],
       });
     }
-    startTraining(p, d, !!short);
+    openCheckin(p, d, short);
   },
+  ci({ k, v }) {
+    const c = S.checkin;
+    if (!c) return;
+    c[k] = Number(v);
+    render();
+    // both answered: start after a moment, so the second tap is visible
+    if (CHECKIN.every((q) => c[q.k] != null)) setTimeout(() => { if (S.checkin === c) ACT.ciskip(); }, 350);
+  },
+  ciskip() {
+    const c = S.checkin;
+    if (!c) return;
+    S.checkin = null;
+    startTraining(c.p, c.d, !!c.short, c);
+  },
+  cicancel() { S.checkin = null; render(); },
 
   // edit plan targets
   editplan({ p, d }) {
@@ -1217,8 +1310,12 @@ const ACT = {
   // finish, history
   async sharesession({ id }) {
     const s = S.sessions[id];
-    const r = await shareJson(M.buildExport(S, { sessionIds: [id] }), `training-${M.dateOf(s.startedAt)}-${slug(s.dayName)}.json`);
-    log('info', 'Training geteilt', { id, result: r });
+    await sendFile(M.buildExport(S, { sessionIds: [id] }), `training-${M.dateOf(s.startedAt)}-${slug(s.dayName)}.json`, 'Training geteilt');
+  },
+  async sendcoach() {
+    const file = M.buildExport(S, { unshared: true });
+    if (!file.sessions.length) return toast('Alles schon beim Coach');
+    await sendFile(file, `training-${M.localDate()}-${file.sessions.length}-neu.json`, 'An Coach gesendet');
   },
   histtab({ t }) { S.histTab = t; render(); },
   pic({ id }) { S.pic = id; render(); },
@@ -1285,15 +1382,18 @@ const ACT = {
   },
   range({ r }) { S.exportRange = r; render(); },
   async shareexport() {
-    const file = M.buildExport(S, { from: exportFrom() });
-    if (!file.sessions.length) return toast('Keine Trainings im Zeitraum');
-    const r = await shareJson(file, `training-export-${M.localDate()}.json`);
-    log('info', 'Export geteilt', { sessions: file.sessions.length, result: r });
+    const file = M.buildExport(S, exportOpts());
+    if (!file.sessions.length) return toast(S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Keine Trainings im Zeitraum');
+    await sendFile(file, `training-export-${M.localDate()}.json`, 'Export geteilt');
   },
   async copyexport() {
-    const file = M.buildExport(S, { from: exportFrom() });
-    if (!file.sessions.length) return toast('Keine Trainings im Zeitraum');
-    if (await copyText(JSON.stringify(file, null, 2), 'Kopiert – jetzt beim Fitnesscoach einfügen')) log('info', 'Export kopiert', { sessions: file.sessions.length });
+    const file = M.buildExport(S, exportOpts());
+    if (!file.sessions.length) return toast(S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Keine Trainings im Zeitraum');
+    if (await copyText(`${coachText(file.sessions)}\n\n${JSON.stringify(file, null, 2)}`, 'Kopiert – jetzt beim Fitnesscoach einfügen')) {
+      log('info', 'Export kopiert', { sessions: file.sessions.length });
+      await markSent(file.sessions);
+      render();
+    }
   },
   async backup() {
     const file = M.buildExport(S, { full: true });

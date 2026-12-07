@@ -257,6 +257,8 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
   "startedAt": "2026-12-08T17:32:00+01:00",
   "endedAt": "2026-12-08T18:21:40+01:00",
   "note": "Schulter rechts leicht gezwickt",
+  "soreness": 3,
+  "energy": 4,
   "exercises": [
     {
       "exerciseId": "schraegbank-kh",
@@ -285,6 +287,8 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `startedAt` | ja | Beginn |
 | `endedAt` | nein | Ende. Bei Gainsfire: Beginn + Dauer |
 | `note` | nein | Notiz zum ganzen Training |
+| `soreness` | nein | Muskelkater vor dem Training, ganze Zahl 0 bis 10 (0 = keiner, 10 = stark). Ben tippt ihn beim Start an; fehlt, wenn er die Abfrage übersprungen hat |
+| `energy` | nein | Tagesform vor dem Training, ganze Zahl 1 bis 5 (1 = schlapp, 5 = top). Wie `soreness` |
 | `short` | nein | `true`, wenn Ben die Kurzversion gewählt hat: nur die ersten 4 Übungen des Tages (für Tage mit wenig Energie). Fehlende Übungen sind dann kein Auslassen |
 | `exercises` | ja | Übungen in tatsächlicher Reihenfolge |
 
@@ -358,6 +362,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`. Fehlen `setup` oder `image`, bleiben die Werte in der App erhalten.
 - **Grafikkatalog** (`"source": "grafikkatalog"`): setzt bei vorhandenen Übungen nur das Bild und füllt eine leere `note`. Name, Gewichtsart, Einstellung und eigene Notizen bleiben. Fehlende Übungen legt er komplett an.
 - **Bilder im Export:** Der Export für den Fitnesscoach enthält keine `image`-Felder, nur die Sicherung.
+- **Gesendet-Vermerk:** Die App merkt sich je Training, wann es an den Coach ging (`sharedAt`). Das Feld steht nur in der Sicherung, nicht im Export für den Fitnesscoach.
 - **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete **desselben Bereichs** ins Archiv sollen; ein neues Gym-Paket lässt also z. B. „Ausdauer zuhause“ aktiv. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
 - Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
@@ -388,11 +393,12 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 ### 8.3 Export auswerten
 
-Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Sinnvolle Auswertungen:
+Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings, die du noch nicht bekommen hast, und Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Sinnvolle Auswertungen:
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2) und je Woche
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
 - Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
+- Muskelkater (`soreness`) und Tagesform (`energy`): Hängen schwache Trainings mit hohem Muskelkater oder schlechter Tagesform zusammen? Fehlen die Felder, hat Ben die Abfrage übersprungen; nicht nachfragen
 - echte Pausen aus den `at`-Zeitpunkten
 - Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)

@@ -235,6 +235,9 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (!['app', 'gainsfire'].includes(s?.source)) err(`${w}: „source“ muss app oder gainsfire sein.`);
     if (!isTs(s?.startedAt)) err(`${w}: „startedAt“ ist kein gültiger Zeitpunkt.`);
     if (s?.endedAt != null && !isTs(s.endedAt)) err(`${w}: „endedAt“ ist kein gültiger Zeitpunkt.`);
+    if (s?.soreness != null && !(isInt(s.soreness) && s.soreness >= 0 && s.soreness <= 10)) err(`${w}: „soreness“ muss eine ganze Zahl von 0 bis 10 sein.`);
+    if (s?.energy != null && !(isInt(s.energy) && s.energy >= 1 && s.energy <= 5)) err(`${w}: „energy“ muss eine ganze Zahl von 1 bis 5 sein.`);
+    if (s?.sharedAt != null && !isTs(s.sharedAt)) err(`${w}: „sharedAt“ ist kein gültiger Zeitpunkt.`);
     if (!isStr(s?.dayName)) err(`${w}: „dayName“ fehlt.`);
     if (!Array.isArray(s?.exercises)) { err(`${w}: „exercises“ fehlt.`); return; }
     s.exercises.forEach((x, k) => {
@@ -321,6 +324,30 @@ export function exercisePlaces(state, exerciseId) {
     else if (x.alternatives?.some((q) => q.exerciseId === exerciseId)) out.push({ area: a.name, plan, day, replaces: x.exerciseId });
   }
   return out;
+}
+
+/**
+ * Exercises (ids, e.g. those with history, in the order wanted for the rest) grouped for the history
+ * list: one group per plan day in area order with the day's exercise order, then substitutes
+ * ({ id, replaces }), then exercises in no active plan. Every exercise appears once.
+ */
+export function exerciseGroups(state, ids) {
+  const left = new Set(ids);
+  const groups = [];
+  const list = areas(state);
+  for (const a of list) for (const plan of a.plans) for (const day of plan.days) {
+    const items = [];
+    for (const x of day.exercises) if (left.has(x.exerciseId)) { left.delete(x.exerciseId); items.push({ id: x.exerciseId }); }
+    if (items.length) groups.push({ kind: 'day', area: a.name, plan, day, multi: a.plans.length > 1, items });
+  }
+  const alts = [];
+  for (const a of list) for (const plan of a.plans) for (const day of plan.days) for (const x of day.exercises) {
+    for (const q of x.alternatives || []) if (left.has(q.exerciseId)) { left.delete(q.exerciseId); alts.push({ id: q.exerciseId, replaces: x.exerciseId }); }
+  }
+  if (alts.length) groups.push({ kind: 'alt', items: alts });
+  const rest = ids.filter((id) => left.has(id)).map((id) => ({ id }));
+  if (rest.length) groups.push({ kind: 'none', items: rest });
+  return groups;
 }
 
 /** The area the streak counts: Gym, or the first area if there is none called Gym. */
@@ -608,6 +635,8 @@ export function finishSession(active, endedAt = localISO()) {
     endedAt,
     note: active.note || '',
     ...(active.short ? { short: true } : {}),
+    ...(active.soreness != null ? { soreness: active.soreness } : {}),
+    ...(active.energy != null ? { energy: active.energy } : {}),
     exercises: active.exercises
       .map((x) => {
         const warm = x.rows.filter((r) => r.done && r.warm).map((r) => {
@@ -655,13 +684,32 @@ export function sessionSummary(session, previousSessionsDesc) {
 
 // ---------- export ----------
 
+/** App trainings the coach has not got yet (oldest first). */
+export function unsharedSessions(state) {
+  return Object.values(state.sessions).filter((s) => s.source === 'app' && !s.sharedAt).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+}
+
+/** Marks sessions as sent to the coach; returns the changed records. */
+export function markShared(state, ids, at = localISO()) {
+  const out = [];
+  for (const id of ids) {
+    const s = state.sessions[id];
+    if (!s || s.sharedAt) continue;
+    state.sessions[id] = { ...s, sharedAt: at };
+    out.push(state.sessions[id]);
+  }
+  return out;
+}
+
 /**
  * Builds an export file.
- * opts.from: only sessions on/after this date; opts.sessionIds: only these; opts.full: everything (backup).
+ * opts.from: only sessions on/after this date; opts.sessionIds: only these; opts.unshared: only
+ * trainings not yet sent to the coach; opts.full: everything (backup).
  */
 export function buildExport(state, opts = {}) {
   let sessions = Object.values(state.sessions).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
-  if (opts.sessionIds) sessions = sessions.filter((s) => opts.sessionIds.includes(s.id));
+  if (opts.unshared) sessions = unsharedSessions(state);
+  else if (opts.sessionIds) sessions = sessions.filter((s) => opts.sessionIds.includes(s.id));
   else if (opts.from) sessions = sessions.filter((s) => dateOf(s.startedAt) >= opts.from);
   const usedPlans = new Set(sessions.map((s) => s.planId).filter(Boolean));
   const plans = opts.full
@@ -687,6 +735,7 @@ export function buildExport(state, opts = {}) {
   }
   file.exercises = exercises;
   file.plans = plans;
-  file.sessions = sessions;
+  // "sent to the coach" is the app's own bookkeeping: only the backup keeps it
+  file.sessions = opts.full ? sessions : sessions.map((s) => (s.sharedAt ? (({ sharedAt, ...rest }) => rest)(s) : s));
   return file;
 }

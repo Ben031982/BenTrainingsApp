@@ -259,3 +259,16 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .toast { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 84px); background: #e9ecef; color: #111; padding: 10px 16px; border-radius: 22px; font-size: 15px; font-weight: 500; max-width: calc(100% - 32px); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 
 @media (prefers-reduced-motion: reduce) { .ring circle[data-ring] { transition: none; } }
+
+/* quick check before a training */
+.checkin { gap: 16px; }
+.cirow { display: grid; gap: 8px; }
+.ciscale { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 4px; }
+.ci { height: 44px; border-radius: 10px; background: #2a2e35; font-weight: 600; font-size: 16px; text-align: center; }
+.ci.on { background: var(--acc); color: #1a0d05; }
+
+/* history: exercises grouped by plan */
+.gname.small2 { font-size: 16px; }
+.hrow { justify-content: flex-start; padding: 8px 0; }
+.hrowmain { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; }
+.thumb.xs { width: 56px; }
