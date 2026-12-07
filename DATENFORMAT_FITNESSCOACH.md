@@ -1,5 +1,7 @@
 # Datenformat der Trainings-App, Version 1
 
+**Stand: App 2.0.1, 7.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+
 Diese Datei beschreibt, wie die Trainings-App Pläne und Trainings als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
 1. **neue Trainingspläne** im App-Format erzeugen,
