@@ -8,7 +8,9 @@ const S = {
   exercises: {}, plans: {}, sessions: {}, meta: {},
   active: null,          // training in progress
   view: 'plans', sub: null,
-  histTab: 'ex', open: {}, exportRange: '4w',
+  histTab: 'sess', open: {}, exportRange: '4w',
+  detail: null,          // plan day shown in the detail view: { p, d }
+  areaSort: false,       // plans page: ordering the areas
   pasteText: '', importDraft: null, showLog: false, persisted: null,
   modal: null, toast: null, pic: null,
   planEdit: null,        // { planId, dayId, day (draft copy), open }
@@ -217,70 +219,133 @@ const SHORT_N = 4;
 /** Rest after a warm-up set (seconds); warm-ups are light, a short break is enough. */
 const WARMUP_REST = 60;
 
-/** Seven day cells Monday to Sunday; trained days filled, today outlined. */
-function weekCells(start, days) {
+/** Seven day cells Monday to Sunday; trained days filled (days of other areas only outlined), today outlined. */
+function weekCells(start, days, other = []) {
   const today = M.localDate();
   return WDL.map((l, i) => {
     const d = M.addDays(start, i);
-    return `<span class="wd ${days.includes(d) ? 'on' : ''} ${d === today ? 'today' : ''} ${d > today ? 'future' : ''}" title="${fmtShort(d)}">${l}</span>`;
+    return `<span class="wd ${days.includes(d) ? 'on' : other.includes(d) ? 'alt' : ''} ${d === today ? 'today' : ''} ${d > today ? 'future' : ''}" title="${fmtShort(d)}">${l}</span>`;
   }).join('');
 }
 
-function renderWeekCard() {
-  const all = Object.values(S.sessions);
-  const goal = M.weeklyGoal(S);
-  const wk = M.weeks(all, 1)[0];
-  const st = M.streak(all, goal);
+/** Week card: one row per area; the streak counts only the Gym area. */
+function renderWeekCard(list, sess) {
+  const sa = M.streakArea(list);
+  const st = M.streak(M.areaSessions(S, sess, sa.name), sa.goal);
+  const multi = list.length > 1;
   const streakText = st.weeks
-    ? `<span class="streak">${I.flameSm}${plural(st.weeks, 'Woche', 'Wochen')} in Folge</span>`
-    : `<span class="m small">Ziel: ${goal} Trainings pro Woche</span>`;
-  return `<section class="card week">
-    <div class="ah"><b>Diese Woche</b>${streakText}</div>
-    <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${st.done ? 'ok' : ''}">${Math.min(wk.count, 99)} von ${goal}${st.done ? ' ✓' : ''}</span></div>
+    ? `<span class="streak">${I.flameSm}${multi ? `${esc(sa.name)} · ` : ''}${plural(st.weeks, 'Woche', 'Wochen')} in Folge</span>`
+    : multi ? '' : `<span class="m small">Ziel: ${plural(sa.goal, 'Training', 'Trainings')} pro Woche</span>`;
+  const rows = list.map((a) => {
+    const wk = M.weeks(M.areaSessions(S, sess, a.name), 1)[0];
+    const ok = wk.count >= a.goal;
+    return `<div class="warea">${multi ? `<span class="m small">${esc(a.name)}</span>` : ''}
+      <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${ok ? 'ok' : ''}">${Math.min(wk.count, 99)} von ${a.goal}${ok ? ' ✓' : ''}</span></div></div>`;
+  }).join('');
+  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}</section>`;
+}
+
+/** "8 Übungen · 22 Sätze", for a single cardio exercise its values. */
+function dayInfo(d) {
+  if (d.exercises.length === 1 && M.isCardio(d.exercises[0])) return cardioText(d.exercises[0]);
+  const nSets = d.exercises.reduce((a, x) => a + (M.isCardio(x) ? 0 : x.sets), 0);
+  return `${plural(d.exercises.length, 'Übung', 'Übungen')}${nSets ? ` · ${nSets} Sätze` : ''}`;
+}
+const lastText = (last) => (last ? `zuletzt ${relDay(daysAgo(M.dateOf(last.startedAt)))}` : 'noch nicht trainiert');
+
+/** Start button plus the short version (first SHORT_N exercises) when the day is longer. */
+function startButtons(p, d, primary = true) {
+  const long = d.exercises.length > SHORT_N;
+  return `<div class="startrow ${long ? '' : 'one'}"><button class="btn ${primary ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>${long
+    ? `<button class="btn" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}" data-short="1" aria-label="Kurzversion mit den ersten ${SHORT_N} Übungen">Kurz · ${SHORT_N}</button>` : ''}</div>`;
+}
+
+function renderNextUp(sess) {
+  const nx = M.nextUp(S, sess);
+  if (!nx) return '';
+  const p = nx.plan;
+  const d = p.days.find((q) => q.id === nx.dayId);
+  return `<section class="card next">
+    <span class="lbl">${nx.done ? `Alle Wochenziele erreicht · ${esc(nx.area)}` : `Als Nächstes · ${esc(nx.area)}`}</span>
+    <button class="nexthead" data-act="plandetail" data-p="${esc(p.id)}" data-d="${esc(d.id)}"><span><b class="pn">${esc(d.name)}</b><br>
+      <span class="m small">${esc(dayInfo(d))} · ${lastText(M.lastDaySession(p, d, sess))}</span></span><span class="m">›</span></button>
+    ${startButtons(p, d, !nx.done)}
   </section>`;
+}
+
+const I_PLAY = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>';
+
+function dayRow(p, d, sess, sug) {
+  const last = M.lastDaySession(p, d, sess);
+  return `<div class="prow">
+    <button class="prowmain" data-act="plandetail" data-p="${esc(p.id)}" data-d="${esc(d.id)}">
+      <span><b>${esc(d.name)}</b>${d.id === sug ? ' <span class="chip acc mini">dran</span>' : ''}<br>
+      <span class="m small">${esc(dayInfo(d))} · ${lastText(last)}</span></span></button>
+    <button class="play" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}" aria-label="${esc(d.name)} starten">${I_PLAY}</button>
+  </div>`;
+}
+
+function renderArea(a, i, n, sess) {
+  const closed = (S.meta.areasClosed || []).includes(a.name);
+  const sub = a.plans.length === 1 ? `${a.plans[0].name} · seit ${fmtShort(a.plans[0].startDate)}` : plural(a.plans.length, 'Paket', 'Pakete');
+  const head = S.areaSort
+    ? `<div class="ghead"><span class="gname">${esc(a.name)}</span><span class="btns">
+        <button class="chip" data-act="areamove" data-a="${esc(a.name)}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="${esc(a.name)} nach oben">↑</button>
+        <button class="chip" data-act="areamove" data-a="${esc(a.name)}" data-dir="1" ${i === n - 1 ? 'disabled' : ''} aria-label="${esc(a.name)} nach unten">↓</button></span></div>`
+    : `<button class="ghead" data-act="areatoggle" data-a="${esc(a.name)}" aria-expanded="${!closed}"><span class="gname">${esc(a.name)}</span>
+        <span class="m small gsub">${esc(sub)} <span aria-hidden="true">${closed ? '⌄' : '⌃'}</span></span></button>`;
+  if (closed || S.areaSort) return `<section class="group">${head}</section>`;
+  const body = a.plans.map((p) => {
+    const sug = p.days.length > 1 ? M.suggestedDayId(p, sess) : null; // one day only: always the same, no badge
+    return `${a.plans.length > 1 ? `<div class="psub m small">${esc(p.name)} · seit ${fmtShort(p.startDate)}</div>` : ''}${p.days.map((d) => dayRow(p, d, sess, sug)).join('')}`;
+  }).join('');
+  return `<section class="group">${head}<div class="card rows">${body}</div></section>`;
 }
 
 function renderPlans() {
   const sess = M.sortedSessions(S);
-  const plans = Object.values(S.plans).filter((p) => p.status !== 'archived')
-    .sort((a, b) => b.startDate.localeCompare(a.startDate) || a.name.localeCompare(b.name));
+  const list = M.areas(S);
   const archived = Object.values(S.plans).filter((p) => p.status === 'archived').length;
   let h = `<header class="ah"><h1>Pläne</h1><span class="m">${esc(fmtDayLong(M.localDate()))}</span></header>`;
   if (S.active) {
     h += `<div class="card banner"><div><b>Training läuft</b><br><span class="m small">${esc(S.active.dayName)} · seit ${fmtTime(S.active.startedAt)} Uhr</span></div><button class="btn p" data-act="resume">Fortsetzen</button></div>`;
   }
-  if (plans.length) h += renderWeekCard();
-  if (!plans.length) {
+  if (!list.length) {
     h += `<div class="card empty"><b>Noch kein Plan</b><p class="m">Lass dir vom Fitnesscoach einen Plan im App-Format geben und füge ihn unter „Daten“ ein.</p><button class="btn p" data-act="go" data-v="data">Plan einfügen</button></div>`;
-  }
-  for (const p of plans) {
-    const sug = M.suggestedDayId(p, sess);
-    h += `<section class="group"><div class="glabel">${esc(p.name)} · seit ${fmtShort(p.startDate)}</div>`;
-    if (p.note) h += `<p class="pnote">${esc(p.note)}</p>`;
-    for (const d of p.days) {
-      const last = M.lastDaySession(p, d, sess);
-      const isSug = d.id === sug;
-      const key = `${p.id}/${d.id}`;
-      const open = S.open[key];
-      const nSets = d.exercises.reduce((a, x) => a + (M.isCardio(x) ? 0 : x.sets), 0);
-      const side = isSug ? '<span class="chip acc">Vorschlag</span>' : last ? `<span class="m small">${relDay(daysAgo(M.dateOf(last.startedAt)))}</span>` : '';
-      h += `<article class="card pick ${isSug ? 'on' : ''}">
-        <div class="ah"><b class="pn">${esc(d.name)}</b>${side}</div>
-        <span class="m small">${plural(d.exercises.length, 'Übung', 'Übungen')} · ${nSets} Sätze · ${last ? `zuletzt ${fmtDay(last.startedAt)}` : 'noch nicht trainiert'}</span>
-        ${open
-          ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}${x.warmup ? ' <span class="m small">+ Aufwärmen</span>' : ''}${x.alternatives?.length ? `<br><span class="m small">Ersatz: ${esc(x.alternatives.map((q) => exName(q.exerciseId)).join(', '))}</span>` : ''}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>`
-          : `<button class="ex" data-act="toggle" data-k="${esc(key)}" aria-label="Übungen anzeigen">${esc(d.exercises.map((x) => exName(x.exerciseId)).join(', '))}</button>`}
-        <div class="cardlinks"><button class="linklike small" data-act="toggle" data-k="${esc(key)}">${open ? 'Weniger anzeigen' : 'Alle Übungen'}</button>
-          <button class="linklike small" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Werte ändern</button></div>
-        <div class="${d.exercises.length > SHORT_N ? 'startrow' : ''}"><button class="btn ${isSug ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>${d.exercises.length > SHORT_N
-          ? `<button class="btn" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}" data-short="1" aria-label="Kurzversion mit den ersten ${SHORT_N} Übungen">Kurz · ${SHORT_N}</button>` : ''}</div>
-      </article>`;
-    }
-    h += '</section>';
+  } else {
+    if (!S.active && !S.areaSort) h += renderNextUp(sess);
+    h += renderWeekCard(list, sess);
+    h += list.map((a, i) => renderArea(a, i, list.length, sess)).join('');
+    if (list.length > 1) h += `<button class="linklike small sortlink" data-act="areasort">${S.areaSort ? 'Fertig' : 'Bereiche ordnen'}</button>`;
   }
   if (archived) h += `<button class="card linkrow" data-act="go" data-v="more"><span><b>Archiv</b> <span class="m">· ${plural(archived, 'älteres Paket', 'ältere Pakete')}</span></span><span class="m">›</span></button>`;
   h += backupReminder();
   return h;
+}
+
+// ---------- views: plan day detail ----------
+
+function renderPlanDetail() {
+  const p = S.plans[S.detail?.p];
+  const d = p?.days.find((q) => q.id === S.detail.d);
+  if (!d) { S.view = 'plans'; return renderPlans(); }
+  const sess = M.sortedSessions(S);
+  const last = M.lastDaySession(p, d, sess);
+  const short = d.exercises.length > SHORT_N;
+  return `<button class="linklike acc back" data-act="go" data-v="plans">‹ Pläne</button>
+    <header class="dhead"><span class="m small">${esc(M.areaOf(p))} · ${esc(p.name)}</span><h1 class="h1s">${esc(d.name)}</h1>
+      <span class="m small">${esc(dayInfo(d))} · ${last ? `zuletzt ${fmtDay(last.startedAt)}` : 'noch nicht trainiert'}</span></header>
+    ${startButtons(p, d)}
+    ${p.note ? `<details class="card coach"><summary>Hinweis vom Coach</summary><p class="small">${esc(p.note)}</p></details>` : ''}
+    <div class="card list">${d.exercises.map((x, i) => {
+      const name = exName(x.exerciseId);
+      return `<div class="li dex">${picThumb(x.exerciseId, name, 'sm')}<span class="dexinfo">
+        <b>${esc(name)}</b>${short && i >= SHORT_N ? ' <span class="tag">nicht in Kurz</span>' : ''}<br><span class="m small">${esc(targetText(x, x.exerciseId))}</span>
+        ${x.warmup ? '<br><span class="m small">+ Aufwärmsätze</span>' : ''}
+        ${x.alternatives?.length ? `<br><span class="m small">Ersatz: ${esc(x.alternatives.map((q) => exName(q.exerciseId)).join(', '))}</span>` : ''}
+        ${x.note ? `<br><span class="m small dnote">${esc(x.note)}</span>` : ''}</span></div>`;
+    }).join('')}</div>
+    <button class="btn g" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Werte ändern</button>`;
 }
 
 // ---------- views: edit plan targets ----------
@@ -306,16 +371,16 @@ function renderPlanEdit() {
   const plan = S.plans[pe?.planId];
   const orig = pe && peOrig();
   if (!orig) { S.view = 'plans'; return renderPlans(); }
-  let h = `<button class="linklike acc back" data-act="pecancel">‹ Pläne</button>
+  let h = `<button class="linklike acc back" data-act="pecancel">‹ ${pe.from === 'plandetail' ? esc(pe.day.name) : 'Pläne'}</button>
     <header class="ah"><h1 class="h1s">${esc(pe.day.name)} ändern</h1><span class="m small">${esc(plan.name)}</span></header>
     <p class="m small pe-info">Neue Werte gelten ab dem nächsten Training. Danach füllt die App wieder deine Werte vom letzten Mal vor.${S.active?.planId === plan.id && S.active?.dayId === pe.dayId ? ' Das laufende Training bleibt, wie es ist.' : ''}</p>`;
   pe.day.exercises.forEach((x, i) => {
     const open = pe.open === i;
     const changed = peChanged(x, orig.exercises[i]);
     h += `<article class="card pe ${open ? 'on' : ''}">
-      <button class="pehead" data-act="peopen" data-i="${i}" aria-expanded="${open}">
+      <div class="pehrow">${picThumb(x.exerciseId, exName(x.exerciseId), 'sm')}<button class="pehead" data-act="peopen" data-i="${i}" aria-expanded="${open}">
         <span><b>${esc(exName(x.exerciseId))}</b>${changed ? ' <span class="tag warn">geändert</span>' : ''}<br><span class="m small">${esc(targetText(x, x.exerciseId))}</span></span>
-        <span class="m">${open ? '⌃' : '⌄'}</span></button>
+        <span class="m">${open ? '⌃' : '⌄'}</span></button></div>
       ${open && M.isCardio(x) ? `<div class="pegrid">
           ${M.cardioKeysOf(x).map((k) => `<div class="pefield"><span class="lbl">${CARDIO_UI[k].label}</span>${pstepper(i, k, x[k], CARDIO_UI[k].unit, CARDIO_UI[k].dec ? 'decimal' : 'numeric')}</div>`).join('')}
         </div>
@@ -354,8 +419,8 @@ async function savePlanEdit() {
     plan: plan.id, day: pe.dayId,
     changes: changed.map((x) => { const o = orig.exercises.find((q) => q.exerciseId === x.exerciseId); return { exercise: x.exerciseId, from: targetStr(o), to: targetStr(x) }; }),
   });
+  S.view = pe.from;
   S.planEdit = null;
-  S.view = 'plans';
   render();
   window.scrollTo(0, 0);
   toast(`${pe.day.name} gespeichert · ${plural(changed.length, 'Übung', 'Übungen')} geändert`);
@@ -478,9 +543,9 @@ function setupLine(x) {
 
 const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 /** Small picture of the exercise; tap opens it large. Nothing when the exercise has none. */
-function picThumb(id, name) {
+function picThumb(id, name, size = '') {
   const img = S.exercises[id]?.image;
-  return img ? `<button class="thumb" data-act="pic" data-id="${esc(id)}" aria-label="Bild zu ${esc(name)} vergrößern"><img src="${svgUrl(img)}" alt=""></button>` : '';
+  return img ? `<button class="thumb ${size}" data-act="pic" data-id="${esc(id)}" aria-label="Bild zu ${esc(name)} vergrößern"><img src="${svgUrl(img)}" alt=""></button>` : '';
 }
 /** Without a picture: an image search for the exercise name (opens in the browser). */
 function picSearch(id, name) {
@@ -619,14 +684,36 @@ async function finishTraining() {
 
 // ---------- views: finish ----------
 
+const cardioSets = (s) => s.exercises.flatMap((x) => x.sets.filter(M.isCardio));
+/**
+ * One line per session: "52 min · 16 Sätze" for strength; a cardio-only training shows its values
+ * ("15 min · Stufe 6 · 24 Schläge/min"), a mixed one adds the cardio minutes.
+ */
+function sessionLine(s) {
+  const sets = s.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0);
+  const cardio = cardioSets(s);
+  const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
+  const parts = [];
+  if (!sets && cardio.length) parts.push(cardio.map(cardioText).join(' + '));
+  else {
+    if (min != null) parts.push(`${min} min`);
+    parts.push(plural(sets, 'Satz', 'Sätze'));
+    if (cardio.length) parts.push(`${kg(cardio.reduce((a, c) => a + (c.minutes || 0), 0))} min Ausdauer`);
+  }
+  if (s.short) parts.push('kurz');
+  return parts.join(' · ');
+}
+
 function renderFinish() {
   const s = S.sessions[S.sub];
   if (!s) { S.view = 'plans'; return renderPlans(); }
   const sum = M.sessionSummary(s, M.sortedSessions(S));
   let h = `<div class="donebig">${I.check}</div>
     <div class="center"><h1 class="h1s">${esc(s.dayName)} geschafft</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}–${fmtTime(s.endedAt)}</span></div>
-    <div class="row3 stats3"><div class="card"><b>${sum.minutes}</b><span class="m small">Minuten</span></div><div class="card"><b>${sum.sets}</b><span class="m small">Sätze</span></div><div class="card"><b>${sum.increases.length}</b><span class="m small">gesteigert</span></div></div>`;
-  const rows = sum.increases.map((i) => `<div class="li"><span>${esc(i.name)}</span><span>${kg(i.from)} → ${kg(i.to)} kg</span></div>`);
+    ${sum.sets ? `<div class="row3 stats3"><div class="card"><b>${sum.minutes}</b><span class="m small">Minuten</span></div><div class="card"><b>${sum.sets}</b><span class="m small">Sätze</span></div><div class="card"><b>${sum.increases.length}</b><span class="m small">gesteigert</span></div></div>` : ''}`;
+  // cardio: the values instead of a set count
+  const rows = s.exercises.filter((x) => x.sets.some(M.isCardio)).map((x) => `<div class="li"><span>${esc(x.name)}</span><span class="right">${esc(x.sets.filter(M.isCardio).map(cardioText).join(' + '))}</span></div>`);
+  rows.push(...sum.increases.map((i) => `<div class="li"><span>${esc(i.name)}</span><span>${kg(i.from)} → ${kg(i.to)} kg</span></div>`));
   if (sum.hard) rows.push(`<div class="li"><span class="m">„am Limit“</span><span class="m">${plural(sum.hard, 'Satz', 'Sätze')}</span></div>`);
   if (sum.skipped.length) rows.push(`<div class="li"><span class="m">Übersprungen</span><span class="m">${esc(sum.skipped.join(', '))}</span></div>`);
   if (rows.length) h += `<div class="card list">${rows.join('')}</div>`;
@@ -642,7 +729,7 @@ function renderFinish() {
 function renderHistory() {
   const sess = M.sortedSessions(S);
   let h = `<header class="ah"><h1>Verlauf</h1></header>
-    <div class="seg"><button class="${S.histTab === 'ex' ? 'on' : ''}" data-act="histtab" data-t="ex">Übungen</button><button class="${S.histTab === 'sess' ? 'on' : ''}" data-act="histtab" data-t="sess">Trainings</button></div>`;
+    <div class="seg"><button class="${S.histTab === 'sess' ? 'on' : ''}" data-act="histtab" data-t="sess">Trainings</button><button class="${S.histTab === 'ex' ? 'on' : ''}" data-act="histtab" data-t="ex">Übungen</button></div>`;
   if (!sess.length) return h + '<div class="card empty"><b>Noch keine Trainings</b><p class="m">Nach dem ersten Training siehst du hier deinen Verlauf. Alte Gainsfire-Trainings kannst du unter „Daten“ importieren.</p></div>';
   if (S.histTab === 'ex') {
     const rows = Object.values(S.exercises).map((e) => ({ e, h: M.exerciseHistory(sess, e.id) })).filter((r) => r.h.length)
@@ -650,16 +737,21 @@ function renderHistory() {
     h += `<div class="card list">${rows.map(({ e, h: hh }) => `<button class="li tap" data-act="exdetail" data-id="${esc(e.id)}">
       <span><b>${esc(e.name)}</b><br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button>`).join('')}</div>`;
   } else {
-    const goal = M.weeklyGoal(S);
-    h += `<section class="card cal"><div class="ah"><b>Letzte 8 Wochen</b><span class="m small">Ziel ${goal} pro Woche</span></div>
+    // the count and the goal are those of the streak area (Gym); other trainings show as outlined days
+    const list = M.areas(S);
+    const sa = M.streakArea(list);
+    const goal = sa?.goal ?? M.DEFAULT_PER_WEEK;
+    const main = sa ? M.areaSessions(S, sess, sa.name) : sess;
+    const multi = list.length > 1;
+    const allWeeks = M.weeks(sess, 8);
+    h += `<section class="card cal"><div class="ah"><b>Letzte 8 Wochen</b><span class="m small">${multi ? `${esc(sa.name)}: ` : ''}Ziel ${goal} pro Woche</span></div>
       <div class="wrow whead"><span></span>${WDL.map((l) => `<span>${l}</span>`).join('')}<span></span></div>
-      ${M.weeks(sess, 8).map((w) => `<div class="wrow"><span class="wlbl m small">${fmtShort(w.start)}</span>${weekCells(w.start, w.days)}<span class="wcount ${w.count >= goal ? 'ok' : ''}">${w.count}${w.count >= goal ? ' ✓' : ''}</span></div>`).join('')}
+      ${M.weeks(main, 8).map((w, i) => `<div class="wrow"><span class="wlbl m small">${fmtShort(w.start)}</span>${weekCells(w.start, w.days, allWeeks[i].days)}<span class="wcount ${w.count >= goal ? 'ok' : ''}">${w.count}${w.count >= goal ? ' ✓' : ''}</span></div>`).join('')}
+      ${multi ? `<span class="m small legend"><span class="wd on">&nbsp;</span> ${esc(sa.name)} <span class="wd alt">&nbsp;</span> ${esc(list.filter((a) => a !== sa).map((a) => a.name).join(', '))}</span>` : ''}
     </section>`;
     h += `<div class="card list">${sess.map((s) => {
-      const sets = s.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0);
-      const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
       return `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
-        <span class="m small">${min != null ? `${min} min · ` : ''}${plural(sets, 'Satz', 'Sätze')}${s.short ? ' · kurz' : ''}</span></span><span class="m">›</span></button>`;
+        <span class="m small">${esc(sessionLine(s))}</span></span><span class="m">›</span></button>`;
     }).join('')}</div>`;
   }
   return h;
@@ -685,7 +777,7 @@ function renderExercise() {
     }
   }
   let h = `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1><span class="m small">${perHand(e.id) ? 'kg je Hand' : ''}</span>${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
+    <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${placesHtml(e.id)}${perHand(e.id) ? '<span class="m small">kg je Hand</span>' : ''}${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     <div class="card chart"><svg data-chart="${esc(JSON.stringify(pts))}" role="img" aria-label="Höchstes Gewicht je Training"></svg></div>
     <div class="stats">${best ? `<div class="card"><span class="lbl">Bestwert</span><b>${kg(best.s.weightKg)} × ${best.s.reps}</b><span class="m small">${fmtShort(best.x.session.startedAt)}${best.x.session.source === 'gainsfire' ? ', Gainsfire' : ''}</span></div>` : ''}${since}</div>
     <div class="card list">${hist.map((x) => {
@@ -697,12 +789,28 @@ function renderExercise() {
   return h;
 }
 
+/** Which plan an exercise belongs to: ["Gym · Plan A, Plan B", "Ersatz für Beinpresse in Plan A"] or ["nicht mehr im Plan"]. */
+function placesLines(id) {
+  const places = M.exercisePlaces(S, id);
+  if (!places.length) return ['nicht mehr im Plan'];
+  const lines = [];
+  const byArea = new Map();
+  for (const x of places.filter((q) => !q.replaces)) {
+    if (!byArea.has(x.area)) byArea.set(x.area, []);
+    if (!byArea.get(x.area).includes(x.day.name)) byArea.get(x.area).push(x.day.name);
+  }
+  for (const [area, days] of byArea) lines.push(`${area} · ${days.join(', ')}`);
+  for (const x of places.filter((q) => q.replaces)) lines.push(`Ersatz für ${exName(x.replaces)} in ${x.day.name}`);
+  return [...new Set(lines)];
+}
+const placesHtml = (id) => `<span class="m small places">${placesLines(id).map(esc).join('<br>')}</span>`;
+
 /** Cardio history: no weight chart, just totals and the list. */
 function renderCardioExercise(e, hist) {
   const cardio = hist.filter((x) => x.entry.sets.some(M.isCardio));
   const total = cardio.reduce((a, x) => a + x.entry.sets.reduce((b, s) => b + (s.minutes || 0), 0), 0);
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
+    <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${placesHtml(e.id)}${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     <div class="stats"><div class="card"><span class="lbl">Insgesamt</span><b>${kg(total)} min</b><span class="m small">${plural(cardio.length, 'Training', 'Trainings')}</span></div></div>
     <div class="card list">${hist.map((x) => `<div class="li"><span><b>${fmtDay(x.session.startedAt)}</b> <span class="m small">${esc(x.session.dayName)}</span>
         ${x.entry.note ? `<br><span class="m small">${esc(x.entry.note)}</span>` : ''}</span>
@@ -818,7 +926,7 @@ function renderPicsCard() {
   const withPic = [...ids].filter((id) => S.exercises[id]?.image).length;
   return `<section class="card stackc"><b>Übungsbilder</b>
     <span class="m small">Zeichnungen zu deinen Übungen. ${ids.size ? `${withPic} von ${ids.size} Übungen im Plan haben ein Bild.` : ''} Neue Bilder kommen dazu, wenn sich dein Plan ändert.</span>
-    <button class="btn" data-act="loadpics">Bilder laden</button></section>`;
+    <button class="btn" data-act="loadpics">Bilder aktualisieren</button></section>`;
 }
 
 async function prepareImport(obj, name) {
@@ -842,10 +950,13 @@ function renderMore() {
   const errors = entries.filter((e) => e.level === 'error').length;
   return `<header class="ah"><h1>Mehr</h1></header>
     <section class="card stackc"><b>Planpakete</b>
-      ${plans.length ? plans.map((p) => `<div class="li"><span><b>${esc(p.name)}</b><br><span class="m small">${p.status === 'archived' ? 'archiviert' : 'aktiv'} · seit ${fmtShort(p.startDate)} · ${esc(p.days.map((d) => d.name).join(', '))}</span></span>
+      ${plans.length ? plans.map((p) => `<div class="li pkg"><span><b>${esc(p.name)}</b><br><span class="m small">${p.status === 'archived' ? 'archiviert' : 'aktiv'} · seit ${fmtShort(p.startDate)} · ${esc(p.days.map((d) => d.name).join(', '))}</span></span>
         <span class="btns">${p.status === 'archived'
           ? `<button class="chip" data-act="unarchive" data-id="${esc(p.id)}">Zurückholen</button><button class="chip danger" data-act="delplan" data-id="${esc(p.id)}">Löschen</button>`
-          : `<button class="chip" data-act="archive" data-id="${esc(p.id)}">Archivieren</button>`}</span></div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
+          : `<button class="chip" data-act="archive" data-id="${esc(p.id)}">Archivieren</button>`}</span>
+        ${p.status === 'archived' ? '' : `<label class="areafield"><span class="lbl">Bereich</span><input class="field" list="arealist" data-change="planarea" data-id="${esc(p.id)}" value="${esc(M.areaOf(p))}" maxlength="${M.AREA_MAX}" autocomplete="off" aria-label="Bereich von ${esc(p.name)}"></label>`}</div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
+      <datalist id="arealist">${[...new Set(['Gym', 'Zuhause', 'Ausdauer', ...Object.values(S.plans).map(M.areaOf)])].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
+      ${plans.some((p) => p.status !== 'archived') ? '<span class="m small">Pakete mit gleichem Bereich stehen auf der Pläne-Seite zusammen und haben ein gemeinsames Wochenziel. Die Serie zählt nur „Gym“.</span>' : ''}
     </section>
     <section class="card stackc"><b>Pause und Alarm</b>
       <label class="chk"><input type="checkbox" data-change="set" data-k="sound" ${st.sound ? 'checked' : ''}><span>Ton am Pausenende (wenn die App offen ist)</span></label>
@@ -882,7 +993,7 @@ function renderMore() {
 
 // ---------- render ----------
 
-const VIEWS = { plans: renderPlans, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, exercise: renderExercise, session: renderSession, data: renderData, more: renderMore };
+const VIEWS = { plans: renderPlans, plandetail: renderPlanDetail, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, exercise: renderExercise, session: renderSession, data: renderData, more: renderMore };
 const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['data', 'Daten'], ['more', 'Mehr']];
 
 function render() {
@@ -894,7 +1005,7 @@ function render() {
     log('error', `Anzeige „${S.view}“ fehlgeschlagen`, { msg: e.message, stack: e.stack });
     body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="plans">Zu den Plänen</button></div>`;
   }
-  const tabView = { exercise: 'history', session: 'history', finish: 'plans' }[S.view] || S.view;
+  const tabView = { exercise: 'history', session: 'history', finish: 'plans', plandetail: 'plans' }[S.view] || S.view;
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
   const tabs = S.view === 'training' || S.view === 'planedit' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
@@ -932,6 +1043,22 @@ const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.cs
 const ACT = {
   go({ v }) { S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
   toggle({ k }) { S.open[k] = !S.open[k]; render(); },
+  plandetail({ p, d }) { S.detail = { p, d }; S.view = 'plandetail'; render(); window.scrollTo(0, 0); },
+  areatoggle({ a }) {
+    const closed = S.meta.areasClosed || [];
+    setMeta('areasClosed', closed.includes(a) ? closed.filter((n) => n !== a) : [...closed, a]);
+    render();
+  },
+  areasort() { S.areaSort = !S.areaSort; render(); },
+  areamove({ a, dir }) {
+    const names = M.areas(S).map((x) => x.name);
+    const i = names.indexOf(a);
+    const j = i + Number(dir);
+    if (i < 0 || j < 0 || j >= names.length) return;
+    [names[i], names[j]] = [names[j], names[i]];
+    setMeta('areaOrder', names);
+    render();
+  },
   resume() { S.view = 'training'; awake(); render(); },
   start({ p, d, short }) {
     if (S.active) {
@@ -951,7 +1078,7 @@ const ACT = {
   // edit plan targets
   editplan({ p, d }) {
     const day = S.plans[p].days.find((q) => q.id === d);
-    S.planEdit = { planId: p, dayId: d, day: JSON.parse(JSON.stringify(day)), open: null };
+    S.planEdit = { planId: p, dayId: d, day: JSON.parse(JSON.stringify(day)), open: null, from: S.view === 'plandetail' ? 'plandetail' : 'plans' };
     S.view = 'planedit';
     render();
     window.scrollTo(0, 0);
@@ -962,7 +1089,7 @@ const ACT = {
   pestep({ i }) { cycleStep(S.planEdit.day.exercises[+i].exerciseId); render(); },
   pereset({ i }) { S.planEdit.day.exercises[+i] = JSON.parse(JSON.stringify(peOrig().exercises[+i])); render(); },
   pecancel() {
-    const leave = () => { S.planEdit = null; S.view = 'plans'; render(); window.scrollTo(0, 0); };
+    const leave = () => { S.view = S.planEdit.from; S.planEdit = null; render(); window.scrollTo(0, 0); };
     if (!peDirty()) return leave();
     modal({ title: 'Änderungen verwerfen?', text: 'Die geänderten Werte werden nicht gespeichert.', buttons: [{ label: 'Verwerfen', style: 'danger', fn: leave }, { label: 'Weiter bearbeiten' }] });
   },
@@ -1070,6 +1197,8 @@ const ACT = {
   end() {
     const a = S.active;
     const nDone = a.exercises.reduce((s, x) => s + x.rows.filter((r) => r.done).length, 0);
+    const nCardio = a.exercises.reduce((s, x) => s + x.rows.filter((r) => r.done && M.isCardio(r)).length, 0);
+    const doneText = [nDone - nCardio ? plural(nDone - nCardio, 'Satz', 'Sätze') : '', nCardio ? plural(nCardio, 'Ausdauer-Übung', 'Ausdauer-Übungen') : ''].filter(Boolean).join(' und ');
     const open = a.exercises.filter((x) => !x.skipped && !exDone(x)).length;
     const discard = {
       label: 'Verwerfen', style: 'danger',
@@ -1080,7 +1209,7 @@ const ACT = {
     };
     modal({
       title: 'Training beenden?',
-      text: nDone ? `${plural(nDone, 'Satz', 'Sätze')} erledigt${open ? `, ${plural(open, 'Übung', 'Übungen')} noch offen` : ''}.` : 'Es ist noch kein Satz erledigt.',
+      text: nDone ? `${doneText} erledigt${open ? `, ${plural(open, 'Übung', 'Übungen')} noch offen` : ''}.` : 'Es ist noch kein Satz erledigt.',
       buttons: [...(nDone ? [{ label: 'Training abschließen', style: 'p', fn: finishTraining }] : []), { label: 'Weiter trainieren' }, discard],
     });
   },
@@ -1341,6 +1470,28 @@ const CHANGE = {
     render();
   },
   archive(el) { S.importDraft.archive = el.checked; },
+  async planarea(el) {
+    const old = S.plans[el.dataset.id];
+    if (!old) return;
+    const v = el.value.trim().slice(0, M.AREA_MAX);
+    const rec = { ...old };
+    if (v) rec.area = v; else delete rec.area;
+    if (M.areaOf(rec) === M.areaOf(old) && rec.area === old.area) return;
+    if (await putRecords({ plans: [rec] }, 'Bereich')) {
+      const from = M.areaOf(old);
+      S.plans[rec.id] = rec;
+      // a renamed area keeps its place and its open/closed state
+      if (!M.areas(S).some((a) => a.name === from)) {
+        const to = M.areaOf(rec);
+        const swap = (list) => [...new Set((list || []).map((n) => (n === from ? to : n)))];
+        if (S.meta.areaOrder?.includes(from)) setMeta('areaOrder', swap(S.meta.areaOrder));
+        if (S.meta.areasClosed?.includes(from)) setMeta('areasClosed', swap(S.meta.areasClosed));
+      }
+      log('info', 'Bereich geändert', { plan: rec.id, area: M.areaOf(rec) });
+      toast(`${rec.name}: ${M.areaOf(rec)}`);
+    }
+    render();
+  },
   set(el) { setMeta('settings', { ...settings(), [el.dataset.k]: el.checked }); if (el.dataset.k === 'awake') keepAwake(el.checked && !!S.active); },
   shortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), shortcut: v }); },
 };

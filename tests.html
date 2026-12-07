@@ -254,6 +254,48 @@ try {
   const s5 = structuredClone(s2);
   s5.plans[plan.id].perWeek = 3;
   eq('Wochenziel aus dem Plan', M.weeklyGoal(s5), 3);
+
+  // areas: Gym and cardio at home, own weekly goals, next up, streak only Gym
+  const sar = fresh();
+  M.applyImport(sar, M.validateFile(w12).data);
+  M.applyImport(sar, vr.data);
+  const gymId = 'plan-2026-12-wiedereinstieg-w1-2';
+  const rowId = 'plan-2026-12-ausdauer-zuhause';
+  eq('Bereich ohne Angabe: Gym bei Kraftübungen', M.areaOf(sar.plans[gymId]), 'Gym');
+  eq('Bereich ohne Angabe: Ausdauer bei reinen Ausdauer-Plänen', M.areaOf(sar.plans[rowId]), 'Ausdauer');
+  eq('Bereiche: Gym zuerst', M.areas(sar).map((a) => a.name), ['Gym', 'Ausdauer']);
+  eq('Wochenziel je Bereich', M.areas(sar).map((a) => a.goal), [2, 1]);
+  sar.meta.areaOrder = ['Ausdauer', 'Gym'];
+  eq('Bereiche: eigene Reihenfolge', M.areas(sar).map((a) => a.name), ['Ausdauer', 'Gym']);
+  eq('Serie zählt Gym, auch wenn es nicht vorne steht', M.streakArea(M.areas(sar)).name, 'Gym');
+  sar.meta.areaOrder = [];
+  const gs = (d, day = 'A') => ({ id: `s-${d}-g${day}`, source: 'app', planId: gymId, dayId: day, dayName: `Plan ${day}`, startedAt: `${d}T18:00:00+01:00`, exercises: [] });
+  const rs = (d) => ({ id: `s-${d}-r`, source: 'app', planId: rowId, dayId: 'R', dayName: 'Rudern zuhause', startedAt: `${d}T09:00:00+01:00`, exercises: [] });
+  eq('Als Nächstes: Gym, solange das Wochenziel offen ist', (({ area, dayId, done }) => ({ area, dayId, done }))(M.nextUp(sar, [], '2026-12-09')), { area: 'Gym', dayId: 'A', done: false });
+  const sx = [gs('2026-12-08', 'B'), gs('2026-12-07', 'A')];
+  eq('Als Nächstes: Ausdauer, wenn Gym erreicht ist', M.nextUp(sar, sx, '2026-12-09').area, 'Ausdauer');
+  const sy = [rs('2026-12-09'), ...sx];
+  eq('Als Nächstes: alle Ziele erreicht', (({ area, dayId, done }) => ({ area, dayId, done }))(M.nextUp(sar, sy, '2026-12-09')), { area: 'Gym', dayId: 'A', done: true });
+  eq('Trainings je Bereich', [M.areaSessions(sar, sy, 'Gym').length, M.areaSessions(sar, sy, 'Ausdauer').length], [2, 1]);
+  eq('Gainsfire-Training zählt für Gym', M.sessionArea(sar, { source: 'gainsfire', exercises: [{ sets: [{ weightKg: 10, reps: 8 }] }] }), 'Gym');
+  eq('Übung im Plan: Bereich und Tag', M.exercisePlaces(sar, 'beinpresse').map((x) => `${x.area} ${x.day.name}`), ['Gym Plan A']);
+  eq('Ersatzübung: wofür sie einspringt', M.exercisePlaces(sar, 'crosstrainer').map((x) => [x.area, x.day.name, x.replaces]), [['Ausdauer', 'Rudern zuhause', 'rudergeraet']]);
+  eq('Übung in keinem aktiven Plan', M.exercisePlaces(sar, 'gibt-es-nicht'), []);
+  const sw = structuredClone(sar);
+  sw.plans[rowId].area = 'Zuhause';
+  eq('Eigener Bereich gilt', M.areas(sw).map((a) => a.name), ['Gym', 'Zuhause']);
+  const rwNew = structuredClone(rw);
+  rwNew.plans[0].days[0].exercises[0].minutes = 20;
+  M.applyImport(sw, M.validateFile(rwNew).data);
+  eq('Neue Version des Plans behält den Bereich', sw.plans[rowId].area, 'Zuhause');
+  const exNew = structuredClone(example);
+  eq('Neues Gym-Paket archiviert nur Gym-Pakete', M.planImport(sw, M.validateFile(exNew).data).otherActive.map((p) => p.id), [gymId]);
+  const ab = structuredClone(rw);
+  ab.plans[0].area = 'x'.repeat(31);
+  yes('Zu langer Bereich wird erkannt', M.validateFile(ab).errors.some((e) => e.includes('area')));
+  ab.plans[0].area = 'Zuhause';
+  yes('Bereich im Plan ist gültig', M.validateFile(ab).ok, M.validateFile(ab).errors.join(' | '));
+
   const pw = structuredClone(w12);
   pw.plans[0].perWeek = 9;
   yes('Ungültiges Wochenziel wird erkannt', M.validateFile(pw).errors.some((e) => e.includes('perWeek')));

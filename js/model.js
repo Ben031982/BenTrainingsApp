@@ -184,6 +184,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (!(isInt(p?.defaultRestSec) && p.defaultRestSec > 0)) err(`${w}: „defaultRestSec“ muss eine ganze Zahl > 0 sein.`);
     if (p?.status != null && !['active', 'archived'].includes(p.status)) err(`${w}: „status“ muss active oder archived sein.`);
     if (p?.perWeek != null && !(isInt(p.perWeek) && p.perWeek >= 1 && p.perWeek <= 7)) err(`${w}: „perWeek“ muss eine ganze Zahl von 1 bis 7 sein.`);
+    if (p?.area != null && !(typeof p.area === 'string' && p.area.trim().length <= AREA_MAX)) err(`${w}: „area“ muss ein Text mit höchstens ${AREA_MAX} Zeichen sein.`);
     if (!Array.isArray(p?.days) || !p.days.length) { err(`${w}: „days“ fehlt oder ist leer.`); return; }
     const dayIds = new Set();
     p.days.forEach((d, j) => {
@@ -261,6 +262,88 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
 // ---------- import ----------
 
 const activePlans = (state) => Object.values(state.plans).filter((p) => p.status !== 'archived');
+/** A replacing plan without "area" keeps the area the user gave the old one. */
+const withArea = (old, p) => (p.area == null && old?.area ? { ...p, area: old.area } : p);
+
+// ---------- areas ----------
+
+export const AREA_MAX = 30;
+/** Area of a plan package ("Gym", "Zuhause" …): its own "area", else Gym if it has strength exercises, else Ausdauer. */
+export function areaOf(plan) {
+  const a = typeof plan?.area === 'string' ? plan.area.trim() : '';
+  if (a) return a;
+  return plan?.days?.some((d) => d.exercises.some((x) => !isCardio(x))) ? 'Gym' : 'Ausdauer';
+}
+
+/** Area a session counts for: its plan's area; without a known plan by its exercises. */
+export function sessionArea(state, s) {
+  const p = s.planId && state.plans[s.planId];
+  if (p) return areaOf(p);
+  const sets = s.exercises.flatMap((x) => x.sets || []);
+  return sets.length && sets.every(isCardio) ? 'Ausdauer' : 'Gym';
+}
+
+/** Trainings per week a set of plans aims for (the highest perWeek, default 2). */
+const goalOf = (plans) => {
+  const goals = plans.map((p) => p.perWeek).filter((n) => n > 0);
+  return goals.length ? Math.max(...goals) : DEFAULT_PER_WEEK;
+};
+
+/**
+ * Active plan packages grouped by area, in the user's order (meta.areaOrder; new areas after it,
+ * Gym first, then by their oldest package): [{ name, plans (newest package first), goal }].
+ */
+export function areas(state) {
+  const map = new Map();
+  for (const p of activePlans(state)) {
+    const a = areaOf(p);
+    if (!map.has(a)) map.set(a, []);
+    map.get(a).push(p);
+  }
+  const order = state.meta?.areaOrder || [];
+  const rank = (n) => (order.includes(n) ? order.indexOf(n) : order.length + (n === 'Gym' ? 0 : 1));
+  const oldest = (ps) => ps.reduce((m, p) => (p.startDate < m ? p.startDate : m), '9999-12-31');
+  return [...map].map(([name, plans]) => ({
+    name,
+    plans: plans.sort((a, b) => b.startDate.localeCompare(a.startDate) || a.name.localeCompare(b.name)),
+    goal: goalOf(plans),
+  })).sort((a, b) => rank(a.name) - rank(b.name) || oldest(a.plans).localeCompare(oldest(b.plans)) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Where an exercise is in the active plans: [{ area, plan, day, replaces? }], replaces = the
+ * exercise it stands in for when it is only a substitute there.
+ */
+export function exercisePlaces(state, exerciseId) {
+  const out = [];
+  for (const a of areas(state)) for (const plan of a.plans) for (const day of plan.days) for (const x of day.exercises) {
+    if (x.exerciseId === exerciseId) out.push({ area: a.name, plan, day });
+    else if (x.alternatives?.some((q) => q.exerciseId === exerciseId)) out.push({ area: a.name, plan, day, replaces: x.exerciseId });
+  }
+  return out;
+}
+
+/** The area the streak counts: Gym, or the first area if there is none called Gym. */
+export function streakArea(list) {
+  return list.find((a) => a.name === 'Gym') || list[0] || null;
+}
+
+/** Sessions that count for an area. */
+export const areaSessions = (state, sessions, name) => sessions.filter((s) => sessionArea(state, s) === name);
+
+/**
+ * What to train next: the first area (in order) whose weekly goal is still open, with the
+ * suggested day of its newest package. If every goal is reached, the first area (done: true).
+ */
+export function nextUp(state, sessionsDesc, today = localDate()) {
+  const list = areas(state);
+  if (!list.length) return null;
+  const withCount = list.map((a) => ({ a, count: weeks(areaSessions(state, sessionsDesc, a.name), 1, today)[0].count }));
+  const open = withCount.find((x) => x.count < x.a.goal);
+  const { a, count } = open || withCount[0];
+  const plan = a.plans[0];
+  return { area: a.name, plan, dayId: suggestedDayId(plan, sessionsDesc), count, goal: a.goal, done: !open };
+}
 
 /** What an import would change, for the preview. */
 export function planImport(state, data) {
@@ -278,7 +361,9 @@ export function planImport(state, data) {
     else { seAdded.push(s); seen.add(s.id); }
   }
   const incoming = new Set(data.plans.map((p) => p.id));
-  const otherActive = activePlans(state).filter((p) => !incoming.has(p.id));
+  // only packages of the same area go to the archive: a new gym package leaves the cardio plan at home alone
+  const inAreas = new Set(data.plans.map((p) => areaOf(withArea(state.plans[p.id], p))));
+  const otherActive = activePlans(state).filter((p) => !incoming.has(p.id) && inAreas.has(areaOf(p)));
   // exercises of the incoming plans that already have history (in the app or in this file)
   const withHistory = new Set();
   const hasHist = new Set();
@@ -311,7 +396,7 @@ export function applyImport(state, data, { archiveOthers = false } = {}) {
   }
   for (const p of data.plans) {
     const old = state.plans[p.id];
-    const rec = { ...(old ? markTargetChanges(old, p) : p), status: p.status || 'active' };
+    const rec = { ...(old ? markTargetChanges(old, withArea(old, p)) : p), status: p.status || 'active' };
     state.plans[p.id] = rec;
     out.plans.push(rec);
   }
@@ -460,8 +545,7 @@ export function weekStart(dateStr) {
 
 /** Trainings per week the active plans aim for (the highest perWeek, default 2). */
 export function weeklyGoal(state) {
-  const goals = activePlans(state).map((p) => p.perWeek).filter((n) => n > 0);
-  return goals.length ? Math.max(...goals) : DEFAULT_PER_WEEK;
+  return goalOf(activePlans(state));
 }
 
 /** Trained dates per week (Monday → Set of dates). */

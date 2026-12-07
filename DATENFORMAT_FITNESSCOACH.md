@@ -96,7 +96,7 @@ Jede Übung steht genau einmal im Katalog. Pläne und Trainings verweisen nur ü
 
 ### 3a. Übungsbilder
 
-Zu jeder Übung kann die App eine Zeichnung zeigen: eine Strichfigur mit Startstellung (grau) und Endstellung (orange). Tippen vergrößert sie, darunter steht der Technik-Satz (`note`). Die Zeichnungen erstellt **Claude Code**, nicht der Fitnesscoach, damit alle gleich aussehen. Sie liegen im Grafikkatalog `grafiken/uebungsbilder.json` neben der App; Ben holt sie in der App unter „Daten“ → „Bilder laden“.
+Zu jeder Übung kann die App eine Zeichnung zeigen: eine Strichfigur mit Startstellung (grau) und Endstellung (orange). Tippen vergrößert sie, darunter steht der Technik-Satz (`note`). Die Zeichnungen erstellt **Claude Code**, nicht der Fitnesscoach, damit alle gleich aussehen. Sie liegen im Grafikkatalog `grafiken/uebungsbilder.json` neben der App; Ben holt sie in der App unter „Daten“ → „Bilder aktualisieren“.
 
 **Neue Übung im Plan:** Schreib unter den Codeblock je neuer Übung (auch neue Ersatzübungen) eine kurze Bildbeschreibung. Ben gibt sie an Claude Code weiter, der die Zeichnung ergänzt. Bis dahin zeigt die App „Bild suchen“.
 
@@ -158,7 +158,8 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `status` | nein | `"active"` (Standard) oder `"archived"`. Archivierte Planpakete erscheinen nicht mehr in der Übersicht, ihr Verlauf bleibt erhalten. Der Fitnesscoach lässt das Feld weg; die App setzt es |
 | `progression` | ja | `"double"` = Doppelprogression (siehe Abschnitt 6), `"none"` = keine Hinweise |
 | `defaultRestSec` | ja | Standard-Satzpause in Sekunden |
-| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Die App zeigt damit „Diese Woche: 1 von 2“ und die Serie (Wochen in Folge mit erreichtem Ziel) |
+| `area` | nein | Bereich, in dem das Paket auf der Pläne-Seite steht, z. B. `"Gym"` oder `"Zuhause"`, höchstens 30 Zeichen. Fehlt das Feld, nimmt die App `"Gym"` bei Paketen mit Kraftübungen, sonst `"Ausdauer"`. Ben kann den Bereich in der App ändern; eine neue Version desselben Pakets (gleiche `id`) ohne `area` behält ihn |
+| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Gilt für den Bereich des Pakets (bei mehreren Paketen im Bereich der höchste Wert). Die App zeigt damit „Diese Woche: 1 von 2“ je Bereich. Die Serie (Wochen in Folge mit erreichtem Ziel) zählt nur den Bereich „Gym“ |
 | `note` | nein | Hinweis zum ganzen Plan, wird beim Import angezeigt |
 | `days` | ja | Trainingstage in der Reihenfolge, in der sie wechseln |
 
@@ -332,7 +333,7 @@ Ausdauer-Einträge zählen in der App nicht als Sätze und fließen nicht in Vol
 
 Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der App richtig ankommen.
 
-**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete als Übersicht, gruppiert nach Paket, in der Reihenfolge von `days`. Ben wählt frei. Als „Vorschlag“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Gib Trainingstagen deshalb klare, unterscheidbare Namen.
+**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete, gruppiert nach Bereich (`area`, z. B. Gym und Zuhause) und darin in der Reihenfolge von `days`. Die Reihenfolge der Bereiche legt Ben fest. Ben wählt frei. Als „dran“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Ganz oben steht „Als Nächstes“: der dran-Tag des ersten Bereichs, dessen Wochenziel noch offen ist. Gib Trainingstagen deshalb klare, unterscheidbare Namen. Der `note` des Pakets steht in der Detailansicht jedes Tages als „Hinweis vom Coach“.
 
 **Vorbelegung der Sätze.** Gewicht und Wiederholungen sind vorausgefüllt, Ben muss sie meist nur abhaken:
 - Gibt es seit `startDate` des Planpakets, zu dem der gewählte Tag gehört, schon ein Training dieser Übung, nimmt die App die Werte vom letzten Mal, Satz für Satz.
@@ -357,7 +358,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`. Fehlen `setup` oder `image`, bleiben die Werte in der App erhalten.
 - **Grafikkatalog** (`"source": "grafikkatalog"`): setzt bei vorhandenen Übungen nur das Bild und füllt eine leere `note`. Name, Gewichtsart, Einstellung und eigene Notizen bleiben. Fehlende Übungen legt er komplett an.
 - **Bilder im Export:** Der Export für den Fitnesscoach enthält keine `image`-Felder, nur die Sicherung.
-- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete ins Archiv sollen. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
+- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete **desselben Bereichs** ins Archiv sollen; ein neues Gym-Paket lässt also z. B. „Ausdauer zuhause“ aktiv. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
 - Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
 
