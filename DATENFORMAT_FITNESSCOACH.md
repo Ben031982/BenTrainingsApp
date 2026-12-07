@@ -158,6 +158,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `status` | nein | `"active"` (Standard) oder `"archived"`. Archivierte Planpakete erscheinen nicht mehr in der Übersicht, ihr Verlauf bleibt erhalten. Der Fitnesscoach lässt das Feld weg; die App setzt es |
 | `progression` | ja | `"double"` = Doppelprogression (siehe Abschnitt 6), `"none"` = keine Hinweise |
 | `defaultRestSec` | ja | Standard-Satzpause in Sekunden |
+| `endDate` | nein | Letzter Tag, an dem das Paket gilt (JJJJ-MM-TT, nicht vor `startDate`). Ab 3 Tagen vorher zeigt die App „läuft am … aus“ mit dem Knopf „Neues Paket anfordern“. Ben kann das Datum in der App setzen; eine neue Version desselben Pakets ohne `endDate` behält es |
 | `area` | nein | Bereich, in dem das Paket auf der Pläne-Seite steht, z. B. `"Gym"` oder `"Zuhause"`, höchstens 30 Zeichen. Fehlt das Feld, nimmt die App `"Gym"` bei Paketen mit Kraftübungen, sonst `"Ausdauer"`. Ben kann den Bereich in der App ändern; eine neue Version desselben Pakets (gleiche `id`) ohne `area` behält ihn |
 | `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Gilt für den Bereich des Pakets (bei mehreren Paketen im Bereich der höchste Wert). Die App zeigt damit „Diese Woche: 1 von 2“ je Bereich. Die Serie (Wochen in Folge mit erreichtem Ziel) zählt nur den Bereich „Gym“ |
 | `note` | nein | Hinweis zum ganzen Plan, wird beim Import angezeigt |
@@ -346,6 +347,8 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - Bei Ausdauer-Übungen gilt dasselbe für Dauer, Steigung und Tempo.
 - **Geänderte Zielwerte gewinnen einmal.** Wurden `weightKg`, `repsMin` oder `repsMax` einer Übung nach ihrem letzten Training geändert (`changedAt`), nimmt die App beim nächsten Training die neuen Planwerte. Danach füllt sie wieder die Werte vom letzten Mal vor. Eine Änderung nur an `sets` zählt nicht als Zieländerung.
 
+**Bestwerte.** Am Trainingsende zeigt die App „Neuer Bestwert“, wenn eine Übung mehr Gewicht als bisher hatte oder bei gleichem Gewicht mehr Wiederholungen. Gezählt wird nur seit `startDate` des Planpakets; das erste Training einer Übung im Paket setzt den Ausgangswert. So gelten nach einer Pause alte, höhere Werte nicht als Maßstab, und Steigerungen im neuen Paket werden sichtbar. Für Ausdauer-Übungen gibt es keine Bestwerte, dafür eine Kurve je Wert (Dauer, Widerstand, Schlagzahl …).
+
 **Doppelprogression** (`"progression": "double"`). Ziel: erst die Wiederholungen steigern, dann das Gewicht.
 - Hat Ben beim letzten Mal **in allen Zielsätzen `repsMax` erreicht**, zeigt die App: „Ziel erreicht – heute +2,5 kg?“ (Sprung = `stepKg` der Übung). Ben übernimmt den Vorschlag mit einem Tipp oder ignoriert ihn.
 - Für Ausdauer-Übungen gibt es keinen Steigerungshinweis. Dauer, Steigung oder Tempo erhöht der Fitnesscoach im Plan.
@@ -381,7 +384,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 6. **Vorgaben gehören in die Zahlenfelder, nicht in `note`.** Die App liest `note` nur als Anzeigetext. Eine Notiz wie „Woche 1–2 nur 2 Sätze“ bei `"sets": 3` führt dazu, dass die App 3 Sätze als Ziel zeigt.
 7. **Wochenphasen als eigene Planpakete.** Ändern sich Vorgaben nach einigen Wochen (z. B. erst 2 Sätze, ab Woche 3 dann 3 Sätze), bekommt **jede Phase ein eigenes Planpaket** mit eigener `id`, eigenem `name` und passendem `startDate`, z. B. `plan-2026-12-wiedereinstieg-w1` („Wiedereinstieg Woche 1–2“, `"sets": 2`) und später `plan-2026-12-wiedereinstieg-w3` („Wiedereinstieg ab Woche 3“, `"sets": 3`).
    - Gib **nur das Paket der aktuellen Phase** aus. Sonst erscheinen beide Phasen gleichzeitig in Bens Planübersicht.
-   - Sag Ben unter dem Codeblock, ab wann er das nächste Paket anfordern soll.
+   - Setz `endDate` auf den letzten Tag der Phase. Die App erinnert Ben dann rechtzeitig und schickt mit „Neues Paket anfordern“ die neuen Trainings und die Bitte ums nächste Paket in einer Nachricht.
    - Die Übungs-IDs bleiben über alle Phasen gleich, damit der Verlauf durchläuft. Beim Import des nächsten Pakets schiebt Ben das alte ins Archiv.
 
 ### 8.2 Bestehenden Plan anpassen (z. B. Gewichte nach einem Training)

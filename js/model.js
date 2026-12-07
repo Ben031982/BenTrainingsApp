@@ -184,6 +184,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (!(isInt(p?.defaultRestSec) && p.defaultRestSec > 0)) err(`${w}: „defaultRestSec“ muss eine ganze Zahl > 0 sein.`);
     if (p?.status != null && !['active', 'archived'].includes(p.status)) err(`${w}: „status“ muss active oder archived sein.`);
     if (p?.perWeek != null && !(isInt(p.perWeek) && p.perWeek >= 1 && p.perWeek <= 7)) err(`${w}: „perWeek“ muss eine ganze Zahl von 1 bis 7 sein.`);
+    if (p?.endDate != null && !(isDate(p.endDate) && !(isDate(p?.startDate) && p.endDate < p.startDate))) err(`${w}: „endDate“ muss JJJJ-MM-TT sein und darf nicht vor „startDate“ liegen.`);
     if (p?.area != null && !(typeof p.area === 'string' && p.area.trim().length <= AREA_MAX)) err(`${w}: „area“ muss ein Text mit höchstens ${AREA_MAX} Zeichen sein.`);
     if (!Array.isArray(p?.days) || !p.days.length) { err(`${w}: „days“ fehlt oder ist leer.`); return; }
     const dayIds = new Set();
@@ -265,8 +266,13 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
 // ---------- import ----------
 
 const activePlans = (state) => Object.values(state.plans).filter((p) => p.status !== 'archived');
-/** A replacing plan without "area" keeps the area the user gave the old one. */
-const withArea = (old, p) => (p.area == null && old?.area ? { ...p, area: old.area } : p);
+/** A replacing plan without "area" or "endDate" keeps what the user set on the old one. */
+const withArea = (old, p) => {
+  const keep = {};
+  if (p.area == null && old?.area) keep.area = old.area;
+  if (p.endDate == null && old?.endDate) keep.endDate = old.endDate;
+  return Object.keys(keep).length ? { ...p, ...keep } : p;
+};
 
 // ---------- areas ----------
 
@@ -348,6 +354,77 @@ export function exerciseGroups(state, ids) {
   const rest = ids.filter((id) => left.has(id)).map((id) => ({ id }));
   if (rest.length) groups.push({ kind: 'none', items: rest });
   return groups;
+}
+
+/** Days before a package's endDate from which the app reminds to ask for the next one. */
+export const REMIND_DAYS = 3;
+
+/**
+ * Packages that run out soon or have run out: the newest package of each area with an endDate
+ * at most REMIND_DAYS away. A newer package in the same area ends the reminder.
+ * [{ area, plan, daysLeft }] (daysLeft < 0: over).
+ */
+export function packageReminders(state, today = localDate()) {
+  const out = [];
+  for (const a of areas(state)) {
+    const plan = a.plans[0];
+    if (!plan.endDate) continue;
+    const daysLeft = dayDiff(today, plan.endDate);
+    if (daysLeft <= REMIND_DAYS) out.push({ area: a.name, plan, daysLeft });
+  }
+  return out;
+}
+
+/** Whole days from date a to date b (JJJJ-MM-TT). */
+export function dayDiff(a, b) {
+  const u = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((u(b) - u(a)) / 86400000);
+}
+
+// ---------- personal bests ----------
+
+/** Best set of a list: highest weight, at the same weight most reps. Cardio and empty → null. */
+export function bestSet(sets) {
+  let best = null;
+  for (const s of sets || []) {
+    if (isCardio(s)) continue;
+    if (!best || s.weightKg > best.weightKg || (s.weightKg === best.weightKg && s.reps > best.reps)) best = s;
+  }
+  return best ? { weightKg: best.weightKg, reps: best.reps } : null;
+}
+const beats = (a, b) => a.weightKg > b.weightKg || (a.weightKg === b.weightKg && a.reps > b.reps);
+
+/**
+ * Best set of an exercise over history entries ({ session, entry }), optionally only since a date:
+ * { weightKg, reps, session } or null.
+ */
+export function bestSince(hist, fromDate = null) {
+  let best = null;
+  for (const h of hist) {
+    if (fromDate && dateOf(h.session.startedAt) < fromDate) continue;
+    const b = bestSet(h.entry.sets);
+    if (b && (!best || beats(b, best))) best = { ...b, session: h.session };
+  }
+  return best;
+}
+
+/**
+ * New personal bests of a session, counted since its plan package started (after a break the old
+ * values would otherwise all count as records). The first training of an exercise in a package only
+ * sets the baseline. [{ exerciseId, name, weightKg, reps, before: { weightKg, reps } }]
+ */
+export function personalBests(state, session, sessionsDesc) {
+  const plan = state.plans[session.planId];
+  if (!plan) return [];
+  const earlier = sessionsDesc.filter((s) => s.id !== session.id && ms(s.startedAt) < ms(session.startedAt));
+  const out = [];
+  for (const x of session.exercises) {
+    const now = bestSet(x.sets);
+    if (!now) continue;
+    const before = bestSince(exerciseHistory(earlier, x.exerciseId), plan.startDate);
+    if (before && beats(now, before)) out.push({ exerciseId: x.exerciseId, name: x.name, ...now, before: { weightKg: before.weightKg, reps: before.reps } });
+  }
+  return out;
 }
 
 /** The area the streak counts: Gym, or the first area if there is none called Gym. */

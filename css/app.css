@@ -272,3 +272,9 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .hrow { justify-content: flex-start; padding: 8px 0; }
 .hrowmain { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; }
 .thumb.xs { width: 56px; }
+
+/* package reminder, personal bests */
+.remind { display: grid; gap: 10px; border: 1px solid color-mix(in srgb, var(--acc) 45%, transparent); }
+.pb { display: grid; gap: 6px; border: 1.5px solid var(--acc); }
+.pb .ah b { display: inline-flex; align-items: center; gap: 6px; color: var(--acc); }
+.pb .flsm { width: 16px; height: 22px; }

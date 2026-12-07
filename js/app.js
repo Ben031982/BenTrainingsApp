@@ -8,7 +8,7 @@ const S = {
   exercises: {}, plans: {}, sessions: {}, meta: {},
   active: null,          // training in progress
   view: 'plans', sub: null,
-  histTab: 'sess', open: {}, exportRange: 'new',
+  histTab: 'sess', open: {}, exportRange: 'new', cardioMetric: 'minutes',
   detail: null,          // plan day shown in the detail view: { p, d }
   areaSort: false,       // plans page: ordering the areas
   pasteText: '', importDraft: null, showLog: false, persisted: null,
@@ -284,6 +284,17 @@ function startButtons(p, d, primary = true) {
     ? `<button class="btn" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}" data-short="1" aria-label="Kurzversion mit den ersten ${SHORT_N} Übungen">Kurz · ${SHORT_N}</button>` : ''}</div>`;
 }
 
+/** "Package runs out on 19.12." with a button that asks the coach for the next one. */
+function renderReminders() {
+  return M.packageReminders(S).map(({ plan, daysLeft }) => {
+    const when = daysLeft > 1 ? `läuft am ${fmtDay(plan.endDate)} aus` : daysLeft === 1 ? 'läuft morgen aus' : daysLeft === 0 ? 'läuft heute aus' : `ist seit ${fmtDay(M.addDays(plan.endDate, 1))} abgelaufen`;
+    const asked = S.meta.packageRequests?.[plan.id];
+    return `<section class="card remind"><div><b>${esc(plan.name)}</b> ${when}.<br>
+      <span class="m small">${asked ? `Beim Coach angefragt am ${fmtDay(asked)}` : 'Zeit, beim Coach das nächste Paket anzufordern.'}</span></div>
+      <button class="btn ${asked ? '' : 'p'}" data-act="askpackage" data-id="${esc(plan.id)}">${asked ? 'Nochmal anfordern' : 'Neues Paket anfordern'}</button></section>`;
+  }).join('');
+}
+
 function renderNextUp(sess) {
   const nx = M.nextUp(S, sess);
   if (!nx) return '';
@@ -338,6 +349,7 @@ function renderPlans() {
     h += `<div class="card empty"><b>Noch kein Plan</b><p class="m">Lass dir vom Fitnesscoach einen Plan im App-Format geben und füge ihn unter „Daten“ ein.</p><button class="btn p" data-act="go" data-v="data">Plan einfügen</button></div>`;
   } else {
     if (!S.active && !S.areaSort) h += renderNextUp(sess);
+    h += renderReminders();
     h += renderWeekCard(list, sess);
     h += list.map((a, i) => renderArea(a, i, list.length, sess)).join('');
     if (list.length > 1) h += `<button class="linklike small sortlink" data-act="areasort">${S.areaSort ? 'Fertig' : 'Bereiche ordnen'}</button>`;
@@ -743,9 +755,15 @@ function renderFinish() {
   let h = `<div class="donebig">${I.check}</div>
     <div class="center"><h1 class="h1s">${esc(s.dayName)} geschafft</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}–${fmtTime(s.endedAt)}</span></div>
     ${sum.sets ? `<div class="row3 stats3"><div class="card"><b>${sum.minutes}</b><span class="m small">Minuten</span></div><div class="card"><b>${sum.sets}</b><span class="m small">Sätze</span></div><div class="card"><b>${sum.increases.length}</b><span class="m small">gesteigert</span></div></div>` : ''}`;
+  const pbs = M.personalBests(S, s, M.sortedSessions(S));
+  if (pbs.length) {
+    h += `<section class="card pb"><div class="ah"><b>${I.flameSm}${pbs.length === 1 ? 'Neuer Bestwert' : 'Neue Bestwerte'}</b><span class="m small">seit Planstart</span></div>
+      ${pbs.map((b) => `<div class="li"><span>${esc(b.name)}</span><span class="right"><b>${kg(b.weightKg)} kg × ${b.reps}</b><br><span class="m small">vorher ${kg(b.before.weightKg)} × ${b.before.reps}</span></span></div>`).join('')}</section>`;
+  }
   // cardio: the values instead of a set count
   const rows = s.exercises.filter((x) => x.sets.some(M.isCardio)).map((x) => `<div class="li"><span>${esc(x.name)}</span><span class="right">${esc(x.sets.filter(M.isCardio).map(cardioText).join(' + '))}</span></div>`);
-  rows.push(...sum.increases.map((i) => `<div class="li"><span>${esc(i.name)}</span><span>${kg(i.from)} → ${kg(i.to)} kg</span></div>`));
+  // an increase that is also a new best is already in the card above
+  rows.push(...sum.increases.filter((i) => !pbs.some((b) => b.name === i.name)).map((i) => `<div class="li"><span>${esc(i.name)}</span><span>${kg(i.from)} → ${kg(i.to)} kg</span></div>`));
   if (sum.hard) rows.push(`<div class="li"><span class="m">„am Limit“</span><span class="m">${plural(sum.hard, 'Satz', 'Sätze')}</span></div>`);
   if (sum.skipped.length) rows.push(`<div class="li"><span class="m">Übersprungen</span><span class="m">${esc(sum.skipped.join(', '))}</span></div>`);
   if (rows.length) h += `<div class="card list">${rows.join('')}</div>`;
@@ -801,8 +819,6 @@ function renderExercise() {
   const hist = M.exerciseHistory(M.sortedSessions(S), e.id);
   if (e.kind === 'cardio' || hist[0]?.entry.sets.some(M.isCardio)) return renderCardioExercise(e, hist);
   const pts = hist.slice().reverse().map((x) => ({ t: M.ms(x.session.startedAt), w: Math.max(...x.entry.sets.map((s) => s.weightKg)), gf: x.session.source === 'gainsfire', d: M.dateOf(x.session.startedAt) }));
-  let best = null;
-  for (const x of hist) for (const s of x.entry.sets) if (!best || s.weightKg > best.s.weightKg || (s.weightKg === best.s.weightKg && s.reps > best.s.reps)) best = { s, x };
   const plan = Object.values(S.plans).filter((p) => p.status !== 'archived' && p.days.some((d) => d.exercises.some((q) => q.exerciseId === e.id)))
     .sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
   let since = '';
@@ -817,7 +833,7 @@ function renderExercise() {
   let h = `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
     <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${placesHtml(e.id)}${perHand(e.id) ? '<span class="m small">kg je Hand</span>' : ''}${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     <div class="card chart"><svg data-chart="${esc(JSON.stringify(pts))}" role="img" aria-label="Höchstes Gewicht je Training"></svg></div>
-    <div class="stats">${best ? `<div class="card"><span class="lbl">Bestwert</span><b>${kg(best.s.weightKg)} × ${best.s.reps}</b><span class="m small">${fmtShort(best.x.session.startedAt)}${best.x.session.source === 'gainsfire' ? ', Gainsfire' : ''}</span></div>` : ''}${since}</div>
+    <div class="stats">${bestCard(hist, plan)}${since}</div>
     <div class="card list">${hist.map((x) => {
       const hard = x.entry.sets.filter((s) => s.effort === 'hard').length;
       return `<div class="li"><span><b>${fmtDay(x.session.startedAt)}</b> <span class="m small">${esc(x.session.dayName)}</span>${x.session.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}
@@ -825,6 +841,17 @@ function renderExercise() {
         <span class="right">${esc(setsText(x.entry.sets))}${hard ? `<br><span class="m small">${hard}× am Limit</span>` : ''}</span></div>`;
     }).join('')}</div>`;
   return h;
+}
+
+/** Best value since the package started (the one the finish screen celebrates); the all-time best below it if higher. */
+function bestCard(hist, plan) {
+  const all = M.bestSince(hist);
+  if (!all) return '';
+  const cur = plan ? M.bestSince(hist, plan.startDate) : null;
+  const src = (b) => `${fmtShort(b.session.startedAt)}${b.session.source === 'gainsfire' ? ', Gainsfire' : ''}`;
+  const main = cur || all;
+  const higher = cur && (all.weightKg > cur.weightKg || (all.weightKg === cur.weightKg && all.reps > cur.reps));
+  return `<div class="card"><span class="lbl">${cur ? 'Bestwert seit Planstart' : 'Bestwert'}</span><b>${kg(main.weightKg)} × ${main.reps}</b><span class="m small">${src(main)}</span>${higher ? `<span class="m small">insgesamt ${kg(all.weightKg)} × ${all.reps} (${src(all)})</span>` : ''}</div>`;
 }
 
 /** Which plan an exercise belongs to: ["Gym · Plan A, Plan B", "Ersatz für Beinpresse in Plan A"] or ["nicht mehr im Plan"]. */
@@ -843,12 +870,31 @@ function placesLines(id) {
 }
 const placesHtml = (id) => `<span class="m small places">${placesLines(id).map(esc).join('<br>')}</span>`;
 
-/** Cardio history: no weight chart, just totals and the list. */
+/** Value of one training for the curve: minutes add up, the other values take the highest. */
+function cardioPoint(sets, k) {
+  const vals = sets.filter(M.isCardio).map((x) => x[k]).filter((v) => v != null);
+  if (!vals.length) return null;
+  return k === 'minutes' ? vals.reduce((a, v) => a + v, 0) : Math.max(...vals);
+}
+
+/** Curve over the trainings, switchable between the values the plan uses (Dauer, Widerstand, …). */
+function cardioChart(cardio) {
+  const keys = M.CARDIO_KEYS.filter((k) => cardio.some((x) => cardioPoint(x.entry.sets, k)));
+  if (!keys.length) return '';
+  const k = keys.includes(S.cardioMetric) ? S.cardioMetric : keys[0];
+  const pts = cardio.slice().reverse().map((x) => ({ t: M.ms(x.session.startedAt), w: cardioPoint(x.entry.sets, k), gf: false, d: M.dateOf(x.session.startedAt) })).filter((q) => q.w != null);
+  return `${keys.length > 1 ? `<div class="seg">${keys.map((q) => `<button class="${q === k ? 'on' : ''}" data-act="cmetric" data-k="${q}">${CARDIO_UI[q].label}</button>`).join('')}</div>` : ''}
+    <div class="card chart"><svg data-chart="${esc(JSON.stringify(pts))}" data-unit="${esc(CARDIO_UI[k].unit)}" role="img" aria-label="${CARDIO_UI[k].label} je Training"></svg></div>
+    ${pts.length < 6 ? `<span class="m small">Aussagekräftig ab etwa 6 Trainings, bisher ${pts.length}.</span>` : ''}`;
+}
+
+/** Cardio history: curve, totals and the list. */
 function renderCardioExercise(e, hist) {
   const cardio = hist.filter((x) => x.entry.sets.some(M.isCardio));
   const total = cardio.reduce((a, x) => a + x.entry.sets.reduce((b, s) => b + (s.minutes || 0), 0), 0);
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
     <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${placesHtml(e.id)}${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
+    ${cardioChart(cardio)}
     <div class="stats"><div class="card"><span class="lbl">Insgesamt</span><b>${kg(total)} min</b><span class="m small">${plural(cardio.length, 'Training', 'Trainings')}</span></div></div>
     <div class="card list">${hist.map((x) => `<div class="li"><span><b>${fmtDay(x.session.startedAt)}</b> <span class="m small">${esc(x.session.dayName)}</span>
         ${x.entry.note ? `<br><span class="m small">${esc(x.entry.note)}</span>` : ''}</span>
@@ -858,6 +904,7 @@ function renderCardioExercise(e, hist) {
 function drawCharts() {
   for (const svg of $app.querySelectorAll('svg[data-chart]')) {
     const pts = JSON.parse(svg.dataset.chart);
+    const unit = svg.dataset.unit || 'kg';
     const W = svg.clientWidth || 300;
     const H = svg.clientHeight || 160;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -870,7 +917,7 @@ function drawCharts() {
     const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
     const X = (t) => (t1 === t0 ? L + (W - L - R) / 2 : L + ((t - t0) / (t1 - t0)) * (W - L - R));
     const Y = (w) => T + ((hi - w) / (hi - lo)) * (H - T - B);
-    const stepT = [1, 2, 2.5, 5, 10, 20, 25, 50, 100].find((v) => (hi - lo) / v <= 4) || 100;
+    const stepT = [0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((v) => (hi - lo) / v <= 4) || 10000;
     const ticks = [];
     for (let v = Math.ceil(lo / stepT) * stepT; v <= hi; v += stepT) ticks.push(M.roundKg(v));
     let s = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#262a30"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
@@ -879,7 +926,7 @@ function drawCharts() {
     if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
     s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="4.5" fill="${p.gf ? '#6b7078' : 'var(--acc)'}"/>`).join('');
     const lp = pts[pts.length - 1];
-    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} kg</text>`;
+    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
     s += `<text x="${L}" y="${H - 6}" fill="#8a9097" font-size="12">${fmtShort(pts[0].d)}</text>`;
     if (pts.length > 1) s += `<text x="${W - R}" y="${H - 6}" text-anchor="end" fill="#8a9097" font-size="12">${fmtShort(lp.d)}</text>`;
     svg.innerHTML = s;
@@ -1026,9 +1073,10 @@ function renderMore() {
         <span class="btns">${p.status === 'archived'
           ? `<button class="chip" data-act="unarchive" data-id="${esc(p.id)}">Zurückholen</button><button class="chip danger" data-act="delplan" data-id="${esc(p.id)}">Löschen</button>`
           : `<button class="chip" data-act="archive" data-id="${esc(p.id)}">Archivieren</button>`}</span>
-        ${p.status === 'archived' ? '' : `<label class="areafield"><span class="lbl">Bereich</span><input class="field" list="arealist" data-change="planarea" data-id="${esc(p.id)}" value="${esc(M.areaOf(p))}" maxlength="${M.AREA_MAX}" autocomplete="off" aria-label="Bereich von ${esc(p.name)}"></label>`}</div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
+        ${p.status === 'archived' ? '' : `<label class="areafield"><span class="lbl">Bereich</span><input class="field" list="arealist" data-change="planarea" data-id="${esc(p.id)}" value="${esc(M.areaOf(p))}" maxlength="${M.AREA_MAX}" autocomplete="off" aria-label="Bereich von ${esc(p.name)}"></label>
+          <label class="areafield"><span class="lbl">Gilt bis</span><input class="field" type="date" data-change="planend" data-id="${esc(p.id)}" value="${esc(p.endDate || '')}" min="${esc(p.startDate)}" aria-label="${esc(p.name)} gilt bis"></label>`}</div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
       <datalist id="arealist">${[...new Set(['Gym', 'Zuhause', 'Ausdauer', ...Object.values(S.plans).map(M.areaOf)])].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
-      ${plans.some((p) => p.status !== 'archived') ? '<span class="m small">Pakete mit gleichem Bereich stehen auf der Pläne-Seite zusammen und haben ein gemeinsames Wochenziel. Die Serie zählt nur „Gym“.</span>' : ''}
+      ${plans.some((p) => p.status !== 'archived') ? '<span class="m small">Pakete mit gleichem Bereich stehen auf der Pläne-Seite zusammen und haben ein gemeinsames Wochenziel. Die Serie zählt nur „Gym“. Mit „Gilt bis“ erinnert die App 3 Tage vorher ans nächste Paket.</span>' : ''}
     </section>
     <section class="card stackc"><b>Pause und Alarm</b>
       <label class="chk"><input type="checkbox" data-change="set" data-k="sound" ${st.sound ? 'checked' : ''}><span>Ton am Pausenende (wenn die App offen ist)</span></label>
@@ -1312,12 +1360,29 @@ const ACT = {
     const s = S.sessions[id];
     await sendFile(M.buildExport(S, { sessionIds: [id] }), `training-${M.dateOf(s.startedAt)}-${slug(s.dayName)}.json`, 'Training geteilt');
   },
+  async askpackage({ id }) {
+    const plan = S.plans[id];
+    if (!plan) return;
+    const file = M.buildExport(S, { unshared: true });
+    const end = M.dayDiff(M.localDate(), plan.endDate) >= 0 ? `läuft am ${fmtShort(plan.endDate)} aus` : `ist seit ${fmtShort(M.addDays(plan.endDate, 1))} abgelaufen`;
+    const text = `Mein Paket „${plan.name}“ (${M.areaOf(plan)}) ${end}. Bitte schick mir das nächste Paket im App-Format.`
+      + (file.sessions.length
+        ? ` Dabei ${plural(file.sessions.length, 'ein neues Training', 'neue Trainings').replace(/^1 /, '')} seit ${fmtShort(file.sessions[0].startedAt)} (${[...new Set(file.sessions.map((q) => q.dayName))].join(', ')}), bitte bei der Planung berücksichtigen.`
+        : ' Alle Trainings hast du schon.');
+    const r = await shareJson(file, `paket-anfrage-${M.localDate()}.json`, text);
+    log('info', 'Neues Paket angefordert', { plan: id, sessions: file.sessions.length, result: r });
+    if (r === 'aborted') return;
+    await markSent(file.sessions);
+    await setMeta('packageRequests', { ...(S.meta.packageRequests || {}), [id]: M.localDate() });
+    render();
+  },
   async sendcoach() {
     const file = M.buildExport(S, { unshared: true });
     if (!file.sessions.length) return toast('Alles schon beim Coach');
     await sendFile(file, `training-${M.localDate()}-${file.sessions.length}-neu.json`, 'An Coach gesendet');
   },
   histtab({ t }) { S.histTab = t; render(); },
+  cmetric({ k }) { S.cardioMetric = k; render(); },
   pic({ id }) { S.pic = id; render(); },
   picclose() { S.pic = null; render(); },
   exdetail({ id }) { S.view = 'exercise'; S.sub = id; render(); window.scrollTo(0, 0); },
@@ -1570,6 +1635,17 @@ const CHANGE = {
     render();
   },
   archive(el) { S.importDraft.archive = el.checked; },
+  async planend(el) {
+    const old = S.plans[el.dataset.id];
+    if (!old) return;
+    const v = el.value;
+    if (v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < old.startDate)) { toast('Das Ende liegt vor dem Start'); return render(); }
+    if ((v || null) === (old.endDate || null)) return;
+    const rec = { ...old };
+    if (v) rec.endDate = v; else delete rec.endDate;
+    if (await putRecords({ plans: [rec] }, 'Gilt bis')) { S.plans[rec.id] = rec; log('info', 'Paketende geändert', { plan: rec.id, endDate: v || null }); toast(v ? `${rec.name}: gilt bis ${fmtShort(v)}` : `${rec.name}: kein Ende`); }
+    render();
+  },
   async planarea(el) {
     const old = S.plans[el.dataset.id];
     if (!old) return;

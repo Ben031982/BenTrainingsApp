@@ -310,6 +310,42 @@ try {
   yes('Muskelkater über 10 wird erkannt', badErr.includes('soreness'), badErr);
   yes('Tagesform 0 wird erkannt', badErr.includes('energy'), badErr);
 
+  // package reminder: endDate, 3 days ahead, a newer package in the same area ends it
+  const sp = structuredClone(sar);
+  sp.plans[gymId].endDate = '2026-12-19';
+  eq('Paket-Erinnerung: 4 Tage vorher noch nicht', M.packageReminders(sp, '2026-12-15'), []);
+  eq('Paket-Erinnerung: 3 Tage vorher', M.packageReminders(sp, '2026-12-16').map((r) => [r.area, r.daysLeft]), [['Gym', 3]]);
+  eq('Paket-Erinnerung: abgelaufen', M.packageReminders(sp, '2026-12-21')[0].daysLeft, -2);
+  const nextPkg = structuredClone(sp.plans[gymId]);
+  Object.assign(nextPkg, { id: 'plan-2026-12-w3', startDate: '2026-12-20' });
+  delete nextPkg.endDate;
+  sp.plans[nextPkg.id] = nextPkg;
+  eq('Paket-Erinnerung: neues Paket im Bereich beendet sie', M.packageReminders(sp, '2026-12-21'), []);
+  const pe = structuredClone(w12);
+  pe.plans[0].endDate = '2026-12-01';
+  yes('Ende vor Start wird erkannt', M.validateFile(pe).errors.some((e) => e.includes('endDate')));
+  pe.plans[0].endDate = '2026-12-19';
+  yes('Ende im Plan ist gültig', M.validateFile(pe).ok, M.validateFile(pe).errors.join(' | '));
+  const sk = structuredClone(sar);
+  sk.plans[gymId].endDate = '2026-12-19';
+  M.applyImport(sk, M.validateFile(w12).data);
+  eq('Neue Version des Plans behält das eigene Ende', sk.plans[gymId].endDate, '2026-12-19');
+
+  // personal bests since the package started; the first training only sets the baseline
+  const sb = structuredClone(sar);
+  const bs = (d, sets) => ({ id: `s-${d}`, source: 'app', planId: gymId, dayId: 'A', dayName: 'Plan A', startedAt: `${d}T18:00:00+01:00`, exercises: [{ exerciseId: 'beinpresse', name: 'Beinpresse', sets }] });
+  const gfOld = { ...bs('2026-10-01', [{ weightKg: 140, reps: 10 }]), planId: null, source: 'gainsfire' };
+  const b1 = bs('2026-12-06', [{ weightKg: 100, reps: 10 }, { weightKg: 100, reps: 12 }]);
+  const b2 = bs('2026-12-09', [{ weightKg: 100, reps: 12 }, { weightKg: 105, reps: 8 }]);
+  const b3 = bs('2026-12-12', [{ weightKg: 105, reps: 8 }]);
+  eq('Bester Satz: Gewicht vor Wiederholungen', M.bestSet(b2.exercises[0].sets), { weightKg: 105, reps: 8 });
+  eq('Bestwert: erstes Training im Paket setzt nur den Ausgangswert', M.personalBests(sb, b1, [b1, gfOld]), []);
+  eq('Bestwert: mehr Gewicht seit Planstart, alter Gainsfire-Wert zählt nicht', M.personalBests(sb, b2, [b2, b1, gfOld]).map((b) => [b.name, b.weightKg, b.reps, b.before]), [['Beinpresse', 105, 8, { weightKg: 100, reps: 12 }]]);
+  eq('Bestwert: gleich gut ist kein neuer', M.personalBests(sb, b3, [b3, b2, b1, gfOld]), []);
+  const bh = M.exerciseHistory([b3, b2, b1, gfOld], 'beinpresse');
+  eq('Bestwert seit Planstart', (({ weightKg, reps }) => ({ weightKg, reps }))(M.bestSince(bh, '2026-12-06')), { weightKg: 105, reps: 8 });
+  eq('Bestwert insgesamt', M.bestSince(bh).weightKg, 140);
+
   const sw = structuredClone(sar);
   sw.plans[rowId].area = 'Zuhause';
   eq('Eigener Bereich gilt', M.areas(sw).map((a) => a.name), ['Gym', 'Zuhause']);
