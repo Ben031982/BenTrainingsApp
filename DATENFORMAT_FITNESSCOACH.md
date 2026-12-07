@@ -20,7 +20,7 @@ Beispieldateien liegen im Ordner `beispiele/`:
 - Feldnamen sind englisch, Anzeigetexte (`name`, `note`) deutsch.
 - **Gewichte** sind Zahlen in kg mit Punkt als Dezimaltrenner: `12.5`, nicht `"12,5"` und nicht `"12,5 kg"`.
 - **Wiederholungen** sind ganze Zahlen.
-- **Ausdauer** (z. B. Laufband): Dauer in Minuten (`minutes`), Steigung in Prozent (`inclinePct`), Tempo in km/h (`speedKmh`), alles als Zahlen mit Punkt: `9.5`, nicht `"9,5 %"`. Siehe Abschnitt 4a.
+- **Ausdauer** (z. B. Laufband, Rudergerät): Dauer in Minuten (`minutes`), Steigung in Prozent (`inclinePct`), Tempo in km/h (`speedKmh`), Widerstandsstufe (`damper`), Schlagzahl (`strokesPerMin`), Strecke in Metern (`distanceM`), alles als Zahlen mit Punkt: `9.5`, nicht `"9,5 %"`. Siehe Abschnitt 4a.
 - **Datum** ohne Uhrzeit: `"2026-12-06"`. **Zeitpunkt**: ISO 8601 mit Zeitzone Europe/Berlin, also `"2026-12-08T17:32:00+01:00"` im Winter, `+02:00` im Sommer.
 - **IDs** sind kleingeschrieben, nur `a-z`, `0-9` und `-`. Umlaute werden umschrieben (`ä→ae`, `ö→oe`, `ü→ue`, `ß→ss`). Beispiel: `schraegbank-kh`.
 - **IDs bleiben für immer gleich.** Die App ordnet den Verlauf einer Übung über ihre `id` zu. Wer eine bestehende Übung mit neuer ID anlegt, zerreißt ihren Verlauf. Verwende deshalb immer die IDs aus dem letzten Export.
@@ -183,7 +183,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `note` | nein | Hinweis, der beim Training über der Übung steht |
 | `warmup` | nein | `true` = vor dieser Übung 2 Aufwärmsätze (siehe unten). Nur bei der ersten Übung je großer Muskelgruppe |
 | `alternatives` | nein | Ersatzübungen, falls das Gerät belegt ist (siehe unten) |
-| `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan die Zielwerte dieser Übung geändert hat (`weightKg`, `repsMin`, `repsMax`, bei Ausdauer `minutes`, `inclinePct`, `speedKmh`). Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
+| `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan die Zielwerte dieser Übung geändert hat (`weightKg`, `repsMin`, `repsMax`, bei Ausdauer `minutes` und die Gerätewerte aus Abschnitt 4a). Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
 
 **Aufwärmsätze** (`"warmup": true`, ab App-Version 1.5): Die App rechnet vor dem ersten Arbeitssatz zwei Aufwärmsätze aus, **50 % × 8** und **75 % × 6** des Arbeitsgewichts, gerundet auf den Gewichtssprung der Übung. Danach startet eine Pause von 60 Sekunden. Ben kann Aufwärmsätze weglassen. Sie werden getrennt gespeichert (`warmupSets`) und zählen nicht in Verlauf, Volumen und Steigerungsvorschlag. Allgemeines Aufwärmen auf Laufband oder Rad steht nicht im Plan.
 
@@ -199,15 +199,15 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `exerciseId` | ja | Verweis auf den Übungskatalog |
 | `weightKg` | ja bei Kraftübungen | Startgewicht der Ersatzübung (Bedeutung nach ihrem `load`, Kurzhanteln also je Hand) |
 | `sets`, `repsMin`, `repsMax` | nein | Nur angeben, wenn sie von der Planübung abweichen; sonst übernimmt die App die Werte der Planübung |
-| `minutes`, `inclinePct`, `speedKmh` | nein | Bei Ausdauer-Ersatz (z. B. Laufband → Crosstrainer). Ohne `minutes` gilt die Dauer der Planübung |
+| `minutes` und Gerätewerte (Abschnitt 4a) | nein | Bei Ausdauer-Ersatz (z. B. Laufband → Crosstrainer). Ohne `minutes` gilt die Dauer der Planübung; Gerätewerte gelten nur, wenn sie beim Ersatz stehen |
 
 Gibt es seit dem Planstart schon ein Training der Ersatzübung, füllt die App deren letzte Werte vor, sonst das Startgewicht.
 
 ---
 
-## 4a. Ausdauer-Übungen (z. B. Laufband)
+## 4a. Ausdauer-Übungen (Laufband, Rudergerät, Crosstrainer)
 
-Ausdauer-Übungen haben keine Sätze, Wiederholungen und Gewichte, sondern Dauer, Steigung und Tempo. So sehen sie aus (ab App-Version 1.2):
+Ausdauer-Übungen haben keine Sätze, Wiederholungen und Gewichte, sondern eine Dauer und je nach Gerät weitere Werte: Steigung und Tempo am Laufband (ab App-Version 1.2), Widerstand, Schlagzahl und Strecke am Rudergerät (ab 1.7). So sehen sie aus:
 
 **Im Katalog** mit `"kind": "cardio"` und ohne `load`:
 
@@ -219,6 +219,7 @@ Ausdauer-Übungen haben keine Sätze, Wiederholungen und Gewichte, sondern Dauer
 
 ```json
 { "exerciseId": "laufband-steigung", "minutes": 10, "inclinePct": 9, "speedKmh": 5 }
+{ "exerciseId": "rudergeraet", "minutes": 15, "damper": 5, "strokesPerMin": 22 }
 ```
 
 | Feld | Pflicht | Bedeutung |
@@ -227,11 +228,16 @@ Ausdauer-Übungen haben keine Sätze, Wiederholungen und Gewichte, sondern Dauer
 | `minutes` | ja | Dauer in Minuten, z. B. `10` oder `12.5` |
 | `inclinePct` | nein | Steigung in Prozent, z. B. `9` |
 | `speedKmh` | nein | Tempo in km/h, z. B. `5.0` |
+| `damper` | nein | Rudergerät: Widerstandsstufe am Lüfterrad, ganze Zahl 1–10, z. B. `5` |
+| `strokesPerMin` | nein | Rudergerät: Schlagzahl (Ruderschläge pro Minute), ganze Zahl, z. B. `22` |
+| `distanceM` | nein | Rudergerät: Strecke in Metern, z. B. `3000` |
 | `note` | nein | Hinweis, der beim Training über der Übung steht |
 | `changedAt` | nein | wie bei Kraftübungen, setzt nur die App |
 
+- **Die App zeigt nur die Werte, die du im Plan setzt.** Nur was dort steht, kann Ben im Training eintragen und ändern; die Dauer immer. Steigung und Tempo gehören zusammen: Steht einer der beiden im Plan, zeigt die App beide. Fürs Rudergerät also `damper` und `strokesPerMin` setzen, `distanceM` nur, wenn Ben die Strecke vom Monitor festhalten soll (als Startwert die erwartete Strecke).
+- Werte für Geräte gehören in diese Zahlenfelder, nicht in `note` (z. B. nicht „Widerstand Stufe 5“ als Text).
 - Ist eine Übung im Katalog `cardio`, lehnt die App einen Plan ab, der sie mit `sets`/`repsMin`/`repsMax`/`weightKg` einträgt.
-- Bereiche wie „8–10 % Steigung“ gehen nicht in die Zahlenfelder: Trag einen Zielwert ein (z. B. `9`) und erklär den Bereich in `note`.
+- Bereiche wie „8–10 % Steigung“ oder „20–24 Schläge pro Minute“ gehen nicht in die Zahlenfelder: Trag einen Zielwert ein (z. B. `9` oder `22`) und erklär den Bereich in `note`.
 - Das alte Behelfsformat (Laufband als 1 Satz, „Wiederholungen = Minuten“) nicht mehr verwenden.
 
 ---
@@ -287,7 +293,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 |---|---|---|
 | `exerciseId` | ja | Verweis auf den Übungskatalog |
 | `name` | ja | Name zum Zeitpunkt des Trainings (bleibt lesbar, auch wenn die Übung später umbenannt wird) |
-| `target` | nein | Kopie der Planvorgabe an diesem Tag: `sets`, `repsMin`, `repsMax`, `weightKg`, bei Ausdauer `minutes`, `inclinePct`, `speedKmh`. `null`, wenn die Übung spontan dazukam oder aus Gainsfire stammt |
+| `target` | nein | Kopie der Planvorgabe an diesem Tag: `sets`, `repsMin`, `repsMax`, `weightKg`, bei Ausdauer `minutes` und die Gerätewerte aus Abschnitt 4a. `null`, wenn die Übung spontan dazukam oder aus Gainsfire stammt |
 | `sets` | ja | Gemachte Sätze. Leer, wenn die Übung übersprungen wurde |
 | `skipped` | nein | `true`, wenn die Übung bewusst ausgelassen wurde |
 | `replaces` | nein | Bei einer Ersatzübung: `exerciseId` der Planübung, die sie ersetzt hat (Gerät war belegt) |
@@ -307,6 +313,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 
 ```json
 { "minutes": 12, "inclinePct": 8.5, "speedKmh": 5.2, "effort": "ok", "at": "2026-12-08T18:40:00+01:00" }
+{ "minutes": 15, "damper": 5, "strokesPerMin": 23, "effort": "easy", "at": "2026-12-13T10:20:00+01:00" }
 ```
 
 Ausdauer-Einträge zählen in der App nicht als Sätze und fließen nicht in Volumen oder Steigerungen ein.

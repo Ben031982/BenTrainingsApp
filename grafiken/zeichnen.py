@@ -429,7 +429,7 @@ def handle_bar(c, color, opacity=1):
     return circle(c, 4, color, opacity)
 
 
-D['rudern-concept2'] = picture(
+D['rudergeraet'] = picture(
     [gear_line([(48, 142), (232, 142)], 7), gear_line([(56, 142), (56, 166)], 5), gear_line([(226, 142), (232, 166)], 5),
      circle((240, 114), 20, GEAR), gear_line([(182, 148), (198, 130)], 6)],
     row((166, 128), (188, 81), (195.6, 64.6), [(188, 84), (205, 95), (220, 104)], (224, 104)),
@@ -469,7 +469,7 @@ NAMES = {
     'scott-curls-kh-einarmig': ('Scott Curls KH einarmig', 'perHand'),
     'kabel-crunch-kniend': ('Kabel-Crunch kniend', 'total'),
     'crosstrainer': ('Crosstrainer', 'cardio'),
-    'rudern-concept2': ('Rudergerät Concept2', 'cardio'),
+    'rudergeraet': ('Rudergerät Concept2', 'cardio'),
 }
 
 # technique sentence per exercise, from the Fitnesscoach (7.12.2026); used as note where none exists
@@ -506,7 +506,7 @@ TIPS = {
     'scott-curls-kh-einarmig': 'Unten nicht ganz durchstrecken, kein Schwung.',
     'kabel-crunch-kniend': 'Aus dem Bauch einrollen, Hüfte bleibt ruhig, nicht mit den Armen ziehen.',
     'crosstrainer': 'Aufrecht bleiben, nicht nach vorn auf die Griffe lehnen.',
-    'rudern-concept2': 'Reihenfolge Beine – Oberkörper – Arme, zurück umgekehrt.',
+    'rudergeraet': 'Reihenfolge Beine – Oberkörper – Arme, zurück umgekehrt.',
 }
 
 

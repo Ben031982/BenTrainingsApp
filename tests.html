@@ -200,6 +200,45 @@ try {
   const expT = M.buildExport(sc, { full: true });
   yes('Export mit Ausdauer ist gültig', M.validateFile(expT).ok, M.validateFile(expT).errors.join(' | '));
 
+  // cardio (rowing machine): damper level, stroke rate and distance; only planned values are shown
+  const rw = {
+    format: 'trainingsapp', version: 1, source: 'fitnesscoach',
+    exercises: [{ id: 'rudergeraet', name: 'Rudergerät Concept2', kind: 'cardio', aliases: [] }, { id: 'crosstrainer', name: 'Crosstrainer', kind: 'cardio', aliases: [] }],
+    plans: [{ id: 'plan-2026-12-ausdauer-zuhause', name: 'Ausdauer zuhause', startDate: '2026-12-07', progression: 'none', defaultRestSec: 60, perWeek: 1,
+      days: [{ id: 'R', name: 'Rudern zuhause', exercises: [{ exerciseId: 'rudergeraet', minutes: 15, damper: 5, strokesPerMin: 22, alternatives: [{ exerciseId: 'crosstrainer', damper: 6 }] }] }] }],
+  };
+  const vr = M.validateFile(rw);
+  yes('Rudergerät mit Widerstand und Schlagzahl ist gültig', vr.ok, vr.errors.join(' | '));
+  const rwBad = structuredClone(rw);
+  Object.assign(rwBad.plans[0].days[0].exercises[0], { damper: 11, strokesPerMin: '22', distanceM: -5 });
+  const rwErr = M.validateFile(rwBad).errors.join(' | ');
+  yes('Widerstand über 10 wird erkannt', rwErr.includes('damper'), rwErr);
+  yes('Schlagzahl als Text wird erkannt', rwErr.includes('strokesPerMin'), rwErr);
+  yes('Negative Strecke wird erkannt', rwErr.includes('distanceM'), rwErr);
+  const rt = M.targetOf(rw.plans[0].days[0].exercises[0]);
+  eq('Ziel Rudergerät', rt, { minutes: 15, damper: 5, strokesPerMin: 22 });
+  eq('Rudergerät zeigt nur geplante Werte', M.cardioKeysOf(rt), ['minutes', 'damper', 'strokesPerMin']);
+  eq('Laufband zeigt Steigung und Tempo als Paar', M.cardioKeysOf({ minutes: 10, inclinePct: 9 }), ['minutes', 'inclinePct', 'speedKmh']);
+  eq('Nur Minuten: nur Dauer', M.cardioKeysOf({ minutes: 10 }), ['minutes']);
+  const sr = fresh();
+  M.applyImport(sr, vr.data);
+  const pr = sr.plans['plan-2026-12-ausdauer-zuhause'];
+  eq('Rudergerät ohne Verlauf: Planwerte', M.prefillSets(rt, pr, []), [{ minutes: 15, damper: 5, strokesPerMin: 22 }]);
+  const ar = {
+    id: 's-2026-12-13-1000', planId: pr.id, dayId: 'R', dayName: 'Rudern zuhause', startedAt: '2026-12-13T10:00:00+01:00', note: '',
+    exercises: [{ exerciseId: 'rudergeraet', name: 'Rudergerät Concept2', target: rt, rows: [{ minutes: 15, damper: 6, strokesPerMin: 24, done: true, effort: 'easy' }], note: '' }],
+  };
+  const srs = M.finishSession(ar, '2026-12-13T10:20:00+01:00');
+  eq('Rudern wird mit Widerstand und Schlagzahl gespeichert', srs.exercises[0].sets, [{ minutes: 15, damper: 6, strokesPerMin: 24, effort: 'easy' }]);
+  sr.sessions[srs.id] = srs;
+  eq('Rudern: letzte Werte werden vorausgefüllt', M.prefillSets(rt, pr, M.exerciseHistory(M.sortedSessions(sr), 'rudergeraet')), [{ minutes: 15, damper: 6, strokesPerMin: 24 }]);
+  const expR = M.buildExport(sr);
+  yes('Export mit Rudern ist gültig', M.validateFile(expR).ok, M.validateFile(expR).errors.join(' | '));
+  eq('Ausdauer-Ersatz übernimmt eigenen Widerstand', M.altTarget(rt, rw.plans[0].days[0].exercises[0].alternatives[0]), { minutes: 15, damper: 6 });
+  const prEdit = structuredClone(pr);
+  prEdit.days[0].exercises[0].damper = 6;
+  yes('Geänderter Widerstand zählt als neuer Zielwert', !!M.markTargetChanges(pr, prEdit).days[0].exercises[0].changedAt);
+
   // weeks and streak (weeks start on Monday)
   eq('Wochenbeginn eines Sonntags', M.weekStart('2026-12-06'), '2026-11-30');
   eq('Wochenbeginn eines Montags', M.weekStart('2026-12-07'), '2026-12-07');

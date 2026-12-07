@@ -8,10 +8,21 @@ export const EFFORTS = ['easy', 'ok', 'hard'];
 export const EFFORT_LABEL = { easy: 'locker', ok: 'passt', hard: 'am Limit' };
 const LOADS = ['total', 'perHand', 'bodyweightPlus'];
 const KINDS = ['strength', 'cardio'];
-const CARDIO_KEYS = ['minutes', 'inclinePct', 'speedKmh'];
+/** Cardio values: minutes always; treadmill incline and speed; rower damper level, stroke rate and distance. */
+export const CARDIO_KEYS = ['minutes', 'inclinePct', 'speedKmh', 'damper', 'strokesPerMin', 'distanceM'];
+const TREADMILL_KEYS = ['inclinePct', 'speedKmh'];
 
-/** Cardio targets and sets carry minutes (plus optional incline and speed) instead of sets, reps and weight. */
+/** Cardio targets and sets carry minutes (plus optional machine values) instead of sets, reps and weight. */
 export const isCardio = (x) => x?.minutes != null;
+
+/**
+ * The cardio values to show and record for a target: minutes plus every value the plan sets.
+ * Incline and speed come as a pair, so a treadmill always shows both.
+ */
+export function cardioKeysOf(t) {
+  const tread = TREADMILL_KEYS.some((k) => t?.[k] != null);
+  return CARDIO_KEYS.filter((k) => k === 'minutes' || t?.[k] != null || (tread && TREADMILL_KEYS.includes(k)));
+}
 
 /** The target fields of a plan exercise, as used in a training. */
 export function targetOf(x) {
@@ -28,8 +39,7 @@ export function targetOf(x) {
 export function altTarget(main, alt) {
   if (isCardio(alt) || (isCardio(main) && alt.weightKg == null)) {
     const t = { minutes: alt.minutes ?? main.minutes };
-    if (alt.inclinePct != null) t.inclinePct = alt.inclinePct;
-    if (alt.speedKmh != null) t.speedKmh = alt.speedKmh;
+    for (const k of CARDIO_KEYS) if (k !== 'minutes' && alt[k] != null) t[k] = alt[k];
     return t;
   }
   return {
@@ -160,6 +170,9 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
   const cardioOptional = (x, w) => {
     if (x.inclinePct != null && !(isNum(x.inclinePct) && x.inclinePct >= 0)) err(`${w}: „inclinePct“ muss eine Zahl ≥ 0 sein.`);
     if (x.speedKmh != null && !(isNum(x.speedKmh) && x.speedKmh >= 0)) err(`${w}: „speedKmh“ muss eine Zahl ≥ 0 sein.`);
+    if (x.damper != null && !(isInt(x.damper) && x.damper >= 1 && x.damper <= 10)) err(`${w}: „damper“ muss eine ganze Zahl von 1 bis 10 sein.`);
+    if (x.strokesPerMin != null && !(isInt(x.strokesPerMin) && x.strokesPerMin >= 0)) err(`${w}: „strokesPerMin“ muss eine ganze Zahl ≥ 0 sein.`);
+    if (x.distanceM != null && !(isNum(x.distanceM) && x.distanceM >= 0)) err(`${w}: „distanceM“ muss eine Zahl ≥ 0 sein (Meter).`);
   };
 
   plans.forEach((p, i) => {
@@ -404,7 +417,9 @@ export function prefillSets(target, plan, hist) {
   if (since && !since.entry.sets.every((s) => isCardio(s) === isCardio(target))) since = null;
   if (isCardio(target)) {
     const src = since ? since.entry.sets[0] : target;
-    return [{ minutes: src.minutes, inclinePct: src.inclinePct ?? target.inclinePct ?? 0, speedKmh: src.speedKmh ?? target.speedKmh ?? 0 }];
+    const row = {};
+    for (const k of cardioKeysOf(target)) row[k] = src[k] ?? target[k] ?? 0;
+    return [row];
   }
   const rows = [];
   for (let i = 0; i < target.sets; i++) {
@@ -570,7 +585,10 @@ export function buildExport(state, opts = {}) {
     : Object.values(state.plans).filter((p) => p.status !== 'archived' || usedPlans.has(p.id));
   const usedEx = new Set();
   for (const s of sessions) for (const x of s.exercises) usedEx.add(x.exerciseId);
-  for (const p of plans) for (const d of p.days) for (const x of d.exercises) usedEx.add(x.exerciseId);
+  for (const p of plans) for (const d of p.days) for (const x of d.exercises) {
+    usedEx.add(x.exerciseId);
+    for (const a of x.alternatives || []) usedEx.add(a.exerciseId); // substitutes must be in the catalog too
+  }
   // pictures stay in the app: only a backup carries them, the coach's export would just get longer
   const exercises = Object.values(state.exercises).filter((e) => opts.full || usedEx.has(e.id))
     .map((e) => (opts.full || !e.image ? e : (({ image, ...rest }) => rest)(e)));

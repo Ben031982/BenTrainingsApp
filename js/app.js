@@ -45,13 +45,34 @@ const relDay = (n) => (n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const exName = (id) => S.exercises[id]?.name || id;
 const perHand = (id) => S.exercises[id]?.load === 'perHand';
-/** Cardio values, e.g. "10 min · 9 % · 5 km/h"; incline and speed only when set. */
+/** Cardio values, e.g. "10 min · 9 % · 5 km/h" or "15 min · Stufe 5 · 22 Schläge/min"; only values that are set. */
 function cardioText(c) {
   const parts = [`${kg(c.minutes)} min`];
   if (c.inclinePct != null) parts.push(`${kg(c.inclinePct)} %`);
   if (c.speedKmh) parts.push(`${kg(c.speedKmh)} km/h`);
+  if (c.damper != null) parts.push(`Stufe ${c.damper}`);
+  if (c.strokesPerMin) parts.push(`${c.strokesPerMin} Schläge/min`);
+  if (c.distanceM) parts.push(`${kg(c.distanceM)} m`);
   return parts.join(' · ');
 }
+
+/** Input fields for cardio values: label, unit, +/- step and limits. Whole numbers unless dec. */
+const CARDIO_UI = {
+  minutes: { label: 'Dauer', unit: 'min', step: 1, dec: true, max: 300 },
+  inclinePct: { label: 'Steigung', unit: '%', step: 0.5, dec: true, max: 30 },
+  speedKmh: { label: 'Tempo', unit: 'km/h', step: 0.1, dec: true, max: 30 },
+  damper: { label: 'Widerstand', unit: 'Stufe', step: 1, min: 1, max: 10 },
+  strokesPerMin: { label: 'Schlagzahl', unit: 'Schläge/min', step: 1, max: 60 },
+  distanceM: { label: 'Strecke', unit: 'm', step: 100, max: 100000 },
+};
+/** Clamps a cardio value; plan targets keep at least 1 minute in half-minute steps. */
+function clampCardio(k, v, plan = false) {
+  const u = CARDIO_UI[k];
+  if (k === 'minutes' && plan) return Math.min(300, Math.max(1, Math.round(v * 2) / 2));
+  const r = u.dec ? Math.round(v * 10) / 10 : Math.round(v);
+  return Math.min(u.max, Math.max(u.min ?? 0, r));
+}
+const cardioVal = (k, v) => (CARDIO_UI[k].dec ? kg(v ?? 0) : String(v ?? 0));
 const rowText = (r) => (M.isCardio(r) ? cardioText(r) : `${kg(r.weightKg)} kg × ${r.reps}`);
 function targetText(t, exerciseId) {
   if (M.isCardio(t)) return cardioText(t);
@@ -265,18 +286,17 @@ function renderPlans() {
 // ---------- views: edit plan targets ----------
 
 const peOrig = () => S.plans[S.planEdit.planId]?.days.find((d) => d.id === S.planEdit.dayId);
-const PE_KEYS = ['sets', 'repsMin', 'repsMax', 'weightKg', 'minutes', 'inclinePct', 'speedKmh'];
+const PE_KEYS = ['sets', 'repsMin', 'repsMax', 'weightKg', ...M.CARDIO_KEYS];
 const peChanged = (x, o) => !o || PE_KEYS.some((k) => x[k] !== o[k]);
-const DEC_FIELDS = ['weightKg', 'inclinePct', 'speedKmh', 'minutes'];
-/** Step of the +/- buttons per field. Treadmills change incline in 0.5 % and speed in 0.1 km/h steps. */
-const fieldStep = (f, id) => ({ weightKg: stepFor(id), inclinePct: 0.5, speedKmh: 0.1 }[f] ?? 1);
-const targetStr = (x) => (M.isCardio(x) ? `${x.minutes}min@${x.inclinePct ?? '-'}%/${x.speedKmh ?? '-'}kmh` : `${x.sets}x${x.repsMin}-${x.repsMax}@${x.weightKg}`);
+/** Step of the +/- buttons per field: the exercise's weight step, otherwise as in CARDIO_UI. */
+const fieldStep = (f, id) => (f === 'weightKg' ? stepFor(id) : CARDIO_UI[f]?.step ?? 1);
+const targetStr = (x) => (M.isCardio(x) ? cardioText(x) : `${x.sets}x${x.repsMin}-${x.repsMax}@${x.weightKg}`);
 const peDirty = () => { const o = peOrig(); return S.planEdit.day.exercises.some((x, i) => peChanged(x, o?.exercises[i])); };
 
 function pstepper(i, f, value, unit, mode, small = false) {
   return `<div class="step${small ? ' sm' : ''}">
     <button data-act="pdec" data-i="${i}" data-f="${f}" aria-label="${unit} weniger">–</button>
-    <label><input class="num" data-change="pnum" data-i="${i}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${DEC_FIELDS.includes(f) ? esc(kg(value ?? 0)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
+    <label><input class="num" data-change="pnum" data-i="${i}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${f === 'weightKg' ? esc(kg(value ?? 0)) : CARDIO_UI[f] ? esc(cardioVal(f, value)) : esc(value)}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="pinc" data-i="${i}" data-f="${f}" aria-label="${unit} mehr">+</button>
   </div>`;
 }
@@ -297,9 +317,7 @@ function renderPlanEdit() {
         <span><b>${esc(exName(x.exerciseId))}</b>${changed ? ' <span class="tag warn">geändert</span>' : ''}<br><span class="m small">${esc(targetText(x, x.exerciseId))}</span></span>
         <span class="m">${open ? '⌃' : '⌄'}</span></button>
       ${open && M.isCardio(x) ? `<div class="pegrid">
-          <div class="pefield"><span class="lbl">Dauer</span>${pstepper(i, 'minutes', x.minutes, 'min', 'decimal')}</div>
-          <div class="pefield"><span class="lbl">Steigung</span>${pstepper(i, 'inclinePct', x.inclinePct, '%', 'decimal')}</div>
-          <div class="pefield"><span class="lbl">Tempo</span>${pstepper(i, 'speedKmh', x.speedKmh, 'km/h', 'decimal')}</div>
+          ${M.cardioKeysOf(x).map((k) => `<div class="pefield"><span class="lbl">${CARDIO_UI[k].label}</span>${pstepper(i, k, x[k], CARDIO_UI[k].unit, CARDIO_UI[k].dec ? 'decimal' : 'numeric')}</div>`).join('')}
         </div>
         ${changed ? `<div class="actfoot"><span></span><button class="linklike small" data-act="pereset" data-i="${i}">Zurücksetzen</button></div>` : ''}` : open ? `<div class="pegrid">
           <div class="pefield"><span class="lbl">Gewicht</span>${pstepper(i, 'weightKg', x.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal')}</div>
@@ -316,9 +334,7 @@ function renderPlanEdit() {
 function peSet(i, f, v) {
   const x = S.planEdit.day.exercises[+i];
   if (f === 'weightKg') { x.weightKg = Math.max(0, M.roundKg(v)); return; }
-  if (f === 'minutes') { x.minutes = Math.min(300, Math.max(1, Math.round(v * 2) / 2)); return; }
-  if (f === 'inclinePct') { x.inclinePct = Math.min(30, Math.max(0, Math.round(v * 10) / 10)); return; }
-  if (f === 'speedKmh') { x.speedKmh = Math.min(30, Math.max(0, Math.round(v * 10) / 10)); return; }
+  if (CARDIO_UI[f]) { x[f] = clampCardio(f, v, true); return; }
   v = Math.round(v);
   if (f === 'sets') x.sets = Math.min(10, Math.max(1, v));
   if (f === 'repsMin') { x.repsMin = Math.min(50, Math.max(1, v)); if (x.repsMax < x.repsMin) x.repsMax = x.repsMin; }
@@ -354,7 +370,7 @@ const curRow = () => { const x = curEx(); return x.rows[x.sel]; };
 function stepper(kind, value, unit, mode) {
   return `<div class="step">
     <button data-act="dec" data-k="${kind}" aria-label="${unit} weniger">–</button>
-    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind === 'r' ? esc(value) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
+    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind === 'r' ? esc(value) : CARDIO_UI[kind] ? esc(cardioVal(kind, value)) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="inc" data-k="${kind}" aria-label="${unit} mehr">+</button>
   </div>`;
 }
@@ -397,9 +413,7 @@ function renderTraining() {
   x.rows.forEach((r, i) => {
     if (i === x.sel && !x.skipped && M.isCardio(r)) {
       h += `<div class="act">
-        <div class="pefield"><span class="lbl">Dauer</span>${stepper('min', r.minutes, 'min', 'decimal')}</div>
-        <div class="pefield"><span class="lbl">Steigung</span>${stepper('inc', r.inclinePct, '%', 'decimal')}</div>
-        <div class="pefield"><span class="lbl">Tempo</span>${stepper('spd', r.speedKmh, 'km/h', 'decimal')}</div>
+        ${M.cardioKeysOf(x.target).map((k) => `<div class="pefield"><span class="lbl">${CARDIO_UI[k].label}</span>${stepper(k, r[k], CARDIO_UI[k].unit, CARDIO_UI[k].dec ? 'decimal' : 'numeric')}</div>`).join('')}
         <button class="bigck" data-act="check">${I.check}${r.done ? 'Änderung speichern' : 'Erledigt'}</button>
       </div>`;
     } else if (i === x.sel && !x.skipped) {
@@ -1263,18 +1277,14 @@ function setWeight(x, w) {
   for (let j = x.sel + 1; j < x.rows.length; j++) if (!x.rows[j].done && !!x.rows[j].warm === warm) x.rows[j].weightKg = w;
 }
 
-const CARDIO_FIELD = { min: 'minutes', inc: 'inclinePct', spd: 'speedKmh' };
-/** Sets a cardio field of the selected row, clamped like in the plan editor. */
-function setCardio(r, k, v) {
-  const f = CARDIO_FIELD[k];
-  r[f] = Math.min(f === 'minutes' ? 300 : 30, Math.max(0, Math.round(v * 10) / 10));
-}
+/** Sets a cardio value of the selected row (k is the field name, e.g. damper). */
+function setCardio(r, k, v) { r[k] = clampCardio(k, v); }
 
 function adjust(k, dir) {
   const x = curEx();
   const r = curRow();
   if (!r) return;
-  if (CARDIO_FIELD[k]) setCardio(r, k, (r[CARDIO_FIELD[k]] ?? 0) + dir * fieldStep(CARDIO_FIELD[k], x.exerciseId));
+  if (CARDIO_UI[k]) setCardio(r, k, (r[k] ?? 0) + dir * fieldStep(k, x.exerciseId));
   else if (k === 'w') setWeight(x, Math.max(0, M.roundKg(r.weightKg + dir * stepFor(x.exerciseId))));
   else r.reps = Math.max(0, r.reps + dir);
   saveActive();
@@ -1298,7 +1308,7 @@ const CHANGE = {
     const r = curRow();
     if (!r) return;
     const v = M.parseNum(el.value);
-    if (CARDIO_FIELD[el.dataset.k]) { if (!Number.isNaN(v) && v >= 0) setCardio(r, el.dataset.k, v); }
+    if (CARDIO_UI[el.dataset.k]) { if (!Number.isNaN(v) && v >= 0) setCardio(r, el.dataset.k, v); }
     else if (el.dataset.k === 'w') { if (!Number.isNaN(v) && v >= 0) setWeight(curEx(), M.roundKg(v)); }
     else if (Number.isInteger(v) && v >= 0) r.reps = v;
     saveActive();
