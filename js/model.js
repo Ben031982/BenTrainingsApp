@@ -124,6 +124,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (e?.kind === 'cardio' ? e?.load != null && !LOADS.includes(e.load) : !LOADS.includes(e?.load)) err(`${w}: „load“ muss total, perHand oder bodyweightPlus sein.`);
     if (e?.stepKg != null && !(isNum(e.stepKg) && e.stepKg > 0)) err(`${w}: „stepKg“ muss eine Zahl > 0 sein.`);
     if (e?.aliases != null && !Array.isArray(e.aliases)) err(`${w}: „aliases“ muss eine Liste sein.`);
+    if (e?.setup != null && typeof e.setup !== 'string') err(`${w}: „setup“ muss Text sein.`);
     if (isId(e?.id)) { ids.add(e.id); seenEx.add(e.id); if (e.kind === 'cardio') cardioIds.add(e.id); }
   });
   const ref = (id, w) => { if (!ids.has(id)) err(`${w}: Übung „${id}“ fehlt im Katalog („exercises“).`); };
@@ -140,6 +141,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (!['double', 'none'].includes(p?.progression)) err(`${w}: „progression“ muss double oder none sein.`);
     if (!(isInt(p?.defaultRestSec) && p.defaultRestSec > 0)) err(`${w}: „defaultRestSec“ muss eine ganze Zahl > 0 sein.`);
     if (p?.status != null && !['active', 'archived'].includes(p.status)) err(`${w}: „status“ muss active oder archived sein.`);
+    if (p?.perWeek != null && !(isInt(p.perWeek) && p.perWeek >= 1 && p.perWeek <= 7)) err(`${w}: „perWeek“ muss eine ganze Zahl von 1 bis 7 sein.`);
     if (!Array.isArray(p?.days) || !p.days.length) { err(`${w}: „days“ fehlt oder ist leer.`); return; }
     const dayIds = new Set();
     p.days.forEach((d, j) => {
@@ -375,6 +377,62 @@ export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
   return { fromKg: from, toKg: roundKg(from + step), reps: target.repsMin, repsMax: target.repsMax };
 }
 
+// ---------- weeks and streak ----------
+
+export const DEFAULT_PER_WEEK = 2;
+
+/** Monday of the week a date (JJJJ-MM-TT) falls in. */
+export function weekStart(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const wd = new Date(y, m - 1, d).getDay();
+  return addDays(dateStr, -((wd + 6) % 7));
+}
+
+/** Trainings per week the active plans aim for (the highest perWeek, default 2). */
+export function weeklyGoal(state) {
+  const goals = activePlans(state).map((p) => p.perWeek).filter((n) => n > 0);
+  return goals.length ? Math.max(...goals) : DEFAULT_PER_WEEK;
+}
+
+/** Trained dates per week (Monday → Set of dates). */
+function trainedByWeek(sessions) {
+  const map = new Map();
+  for (const s of sessions) {
+    const d = dateOf(s.startedAt);
+    const w = weekStart(d);
+    if (!map.has(w)) map.set(w, { count: 0, days: new Set() });
+    const e = map.get(w);
+    e.count++;
+    e.days.add(d);
+  }
+  return map;
+}
+
+/** The last n weeks, newest first: [{ start, count, days: [dates] }]. */
+export function weeks(sessions, n = 8, today = localDate()) {
+  const map = trainedByWeek(sessions);
+  const cur = weekStart(today);
+  return Array.from({ length: n }, (_, i) => {
+    const start = addDays(cur, -7 * i);
+    const e = map.get(start);
+    return { start, count: e?.count || 0, days: e ? [...e.days].sort() : [] };
+  });
+}
+
+/**
+ * Weeks in a row that reached the goal. The running week only adds to the streak once its goal
+ * is reached; until it is over it never breaks the streak.
+ */
+export function streak(sessions, goal, today = localDate()) {
+  const map = trainedByWeek(sessions);
+  const cur = weekStart(today);
+  const thisWeek = map.get(cur)?.count || 0;
+  let n = 0;
+  for (let w = addDays(cur, -7); (map.get(w)?.count || 0) >= goal; w = addDays(w, -7)) n++;
+  const done = thisWeek >= goal;
+  return { weeks: n + (done ? 1 : 0), thisWeek, done };
+}
+
 // ---------- sessions ----------
 
 export function newSessionId(state, d = new Date()) {
@@ -395,6 +453,7 @@ export function finishSession(active, endedAt = localISO()) {
     startedAt: active.startedAt,
     endedAt,
     note: active.note || '',
+    ...(active.short ? { short: true } : {}),
     exercises: active.exercises
       .map((x) => {
         const sets = x.rows.filter((r) => r.done).map((r) => {

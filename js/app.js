@@ -74,6 +74,7 @@ const I = {
   more: '<svg width="22" height="22" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="15.5" cy="10" r="1.8"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
   // flame logo; js/app.js and the PNG icons (rendered from the same geometry) must match
+  flameSm: '<svg class="flsm" viewBox="14 2 36 52" aria-hidden="true"><path fill="#ff6a2b" d="M33 4c2 10 15 16 15 32a16 16 0 0 1-32 0c0-8 4.5-12.5 8-16 0 6 2 9 6 10-1-10 1-18 3-26z"/></svg>',
   flame: '<svg class="logo" viewBox="14 2 36 52" aria-hidden="true"><path fill="#ff6a2b" d="M33 4c2 10 15 16 15 32a16 16 0 0 1-32 0c0-8 4.5-12.5 8-16 0 6 2 9 6 10-1-10 1-18 3-26z"/><path fill="#ffb18a" d="M32 24C33.5 30 40 33 40 41A8 8 0 0 1 24 41C24 37 26 34 28 32.5C28 35 29.5 36.5 31 37C30.5 33 31 28 32 24Z"/></svg>',
   bell: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg>',
 };
@@ -189,6 +190,33 @@ function backupReminder() {
   return `<p class="m small reminder">Letzte Sicherung: ${last ? relDay(daysAgo(M.dateOf(last))) : 'noch nie'} · <button class="linklike acc" data-act="backup">Jetzt sichern</button></p>`;
 }
 
+const WDL = ['M', 'D', 'M', 'D', 'F', 'S', 'S'];
+/** Short version for low-energy days: only the first exercises of the day (the coach's suggestion: 4). */
+const SHORT_N = 4;
+
+/** Seven day cells Monday to Sunday; trained days filled, today outlined. */
+function weekCells(start, days) {
+  const today = M.localDate();
+  return WDL.map((l, i) => {
+    const d = M.addDays(start, i);
+    return `<span class="wd ${days.includes(d) ? 'on' : ''} ${d === today ? 'today' : ''} ${d > today ? 'future' : ''}" title="${fmtShort(d)}">${l}</span>`;
+  }).join('');
+}
+
+function renderWeekCard() {
+  const all = Object.values(S.sessions);
+  const goal = M.weeklyGoal(S);
+  const wk = M.weeks(all, 1)[0];
+  const st = M.streak(all, goal);
+  const streakText = st.weeks
+    ? `<span class="streak">${I.flameSm}${plural(st.weeks, 'Woche', 'Wochen')} in Folge</span>`
+    : `<span class="m small">Ziel: ${goal} Trainings pro Woche</span>`;
+  return `<section class="card week">
+    <div class="ah"><b>Diese Woche</b>${streakText}</div>
+    <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${st.done ? 'ok' : ''}">${Math.min(wk.count, 99)} von ${goal}${st.done ? ' ✓' : ''}</span></div>
+  </section>`;
+}
+
 function renderPlans() {
   const sess = M.sortedSessions(S);
   const plans = Object.values(S.plans).filter((p) => p.status !== 'archived')
@@ -198,6 +226,7 @@ function renderPlans() {
   if (S.active) {
     h += `<div class="card banner"><div><b>Training läuft</b><br><span class="m small">${esc(S.active.dayName)} · seit ${fmtTime(S.active.startedAt)} Uhr</span></div><button class="btn p" data-act="resume">Fortsetzen</button></div>`;
   }
+  if (plans.length) h += renderWeekCard();
   if (!plans.length) {
     h += `<div class="card empty"><b>Noch kein Plan</b><p class="m">Lass dir vom Fitnesscoach einen Plan im App-Format geben und füge ihn unter „Daten“ ein.</p><button class="btn p" data-act="go" data-v="data">Plan einfügen</button></div>`;
   }
@@ -220,7 +249,8 @@ function renderPlans() {
           : `<button class="ex" data-act="toggle" data-k="${esc(key)}" aria-label="Übungen anzeigen">${esc(d.exercises.map((x) => exName(x.exerciseId)).join(', '))}</button>`}
         <div class="cardlinks"><button class="linklike small" data-act="toggle" data-k="${esc(key)}">${open ? 'Weniger anzeigen' : 'Alle Übungen'}</button>
           <button class="linklike small" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Werte ändern</button></div>
-        <button class="btn ${isSug ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>
+        <div class="${d.exercises.length > SHORT_N ? 'startrow' : ''}"><button class="btn ${isSug ? 'p' : ''}" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">${esc(d.name)} starten</button>${d.exercises.length > SHORT_N
+          ? `<button class="btn" data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}" data-short="1" aria-label="Kurzversion mit den ersten ${SHORT_N} Übungen">Kurz · ${SHORT_N}</button>` : ''}</div>
       </article>`;
     }
     h += '</section>';
@@ -341,12 +371,13 @@ function renderTraining() {
   const last = M.exerciseHistory(M.sortedSessions(S), x.exerciseId)[0];
   const done = x.rows.filter((r) => r.done).length;
   const complete = exDone(x);
-  let h = `<header class="ah top"><span><b>${esc(a.dayName)}</b> <span class="m">· <span data-elapsed>${fmtDur((Date.now() - M.ms(a.startedAt)) / 1000)}</span></span></span>
+  let h = `<header class="ah top"><span><b>${esc(a.dayName)}</b>${a.short ? ' <span class="m">kurz</span>' : ''} <span class="m">· <span data-elapsed>${fmtDur((Date.now() - M.ms(a.startedAt)) / 1000)}</span></span></span>
     <button class="linklike acc strong" data-act="end">Beenden</button></header>`;
   h += `<div class="prog">${a.exercises.map((e, i) => `<button aria-label="${esc(e.name)}" data-act="jump" data-i="${i}" class="${i === a.cur ? 'a' : exDone(e) ? 'd' : e.skipped ? 's' : ''}"></button>`).join('')}</div>`;
   h += `<div class="extitle"><div class="ah"><h2>${esc(x.name)}</h2><span class="m">${a.cur + 1} / ${n}</span></div>
     <div class="m">Ziel ${esc(targetText(x.target, x.exerciseId))}</div>
     ${x.planNote ? `<div class="pnote">${esc(x.planNote)}</div>` : ''}
+    ${setupLine(x)}
     <div class="small last">${last
       ? `<span class="m">Letztes Mal ${fmtDay(last.session.startedAt)}${last.session.source === 'gainsfire' ? ' (Gainsfire)' : ''}:</span> ${esc(setsText(last.entry.sets))}`
       : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>`;
@@ -383,7 +414,7 @@ function renderTraining() {
   const cardio = M.isCardio(x.target);
   if (complete) h += `<div class="small ok center">${cardio ? 'Erledigt' : 'Alle Sätze erledigt'}</div>`;
   h += `<div class="${cardio ? 'row2' : 'row3'} tools">${cardio ? '' : '<button data-act="addset">+ Satz</button>'}<button data-act="skip">${x.skipped ? 'Aufnehmen' : 'Überspringen'}</button><button data-act="note">Notiz</button></div>`;
-  if (x.showNote || x.note) h += `<textarea class="ta" data-bind="exnote" placeholder="Notiz zu ${esc(x.name)}" aria-label="Notiz zur Übung">${esc(x.note)}</textarea>`;
+  if (x.showNote || x.note) h += `<label class="lbl">Notiz / Beschwerden</label><textarea class="ta" data-bind="exnote" placeholder="z. B. zieht im Ellbogen, Gerät belegt" aria-label="Notiz oder Beschwerden zur Übung">${esc(x.note)}</textarea>`;
   const next = a.exercises[a.cur + 1];
   const allDone = a.exercises.every((e) => exDone(e) || e.skipped);
   h += `<div class="navrow"><button class="btn" data-act="prev" ${a.cur === 0 ? 'disabled' : ''}>‹ Zurück</button>${next
@@ -391,6 +422,18 @@ function renderTraining() {
     : `<button class="btn ${allDone ? 'p' : ''}" data-act="end">Abschließen</button>`}</div>`;
   if (next) h += `<div class="m small">Danach: ${esc(next.name)} · ${esc(targetText(next.target, next.exerciseId))}</div>`;
   return h;
+}
+
+/** Machine settings (seat height, pads, grip): saved with the exercise, shown at every training. */
+function setupLine(x) {
+  const v = S.exercises[x.exerciseId]?.setup || '';
+  if (x.editSetup) {
+    return `<div class="setup"><input class="field" data-change="setup" value="${esc(v)}" placeholder="z. B. Sitz 4, Rückenpolster 2" aria-label="Geräte-Einstellung" autocomplete="off" enterkeyhint="done">
+      <button class="linklike small acc" data-act="setupdone">Fertig</button></div>`;
+  }
+  return v
+    ? `<button class="setup small" data-act="setup"><span class="m">Einstellung:</span> ${esc(v)} <span class="m">· ändern</span></button>`
+    : '<button class="linklike small" data-act="setup">+ Geräte-Einstellung</button>';
 }
 
 function nextSetText() {
@@ -426,15 +469,15 @@ function renderRest() {
   </div>`;
 }
 
-function startTraining(planId, dayId) {
+function startTraining(planId, dayId, short = false) {
   unlockAudio();
   const plan = S.plans[planId];
   const day = plan.days.find((d) => d.id === dayId);
   const sess = M.sortedSessions(S);
   const now = new Date();
   S.active = {
-    id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null,
-    exercises: day.exercises.map((x) => {
+    id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null, short,
+    exercises: (short ? day.exercises.slice(0, SHORT_N) : day.exercises).map((x) => {
       const target = M.targetOf(x);
       const hist = M.exerciseHistory(sess, x.exerciseId);
       const t = { ...target, changedAt: x.changedAt };
@@ -448,7 +491,7 @@ function startTraining(planId, dayId) {
       };
     }),
   };
-  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name });
+  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name, short });
   S.view = 'training';
   saveActive();
   awake();
@@ -514,11 +557,16 @@ function renderHistory() {
     h += `<div class="card list">${rows.map(({ e, h: hh }) => `<button class="li tap" data-act="exdetail" data-id="${esc(e.id)}">
       <span><b>${esc(e.name)}</b><br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button>`).join('')}</div>`;
   } else {
+    const goal = M.weeklyGoal(S);
+    h += `<section class="card cal"><div class="ah"><b>Letzte 8 Wochen</b><span class="m small">Ziel ${goal} pro Woche</span></div>
+      <div class="wrow whead"><span></span>${WDL.map((l) => `<span>${l}</span>`).join('')}<span></span></div>
+      ${M.weeks(sess, 8).map((w) => `<div class="wrow"><span class="wlbl m small">${fmtShort(w.start)}</span>${weekCells(w.start, w.days)}<span class="wcount ${w.count >= goal ? 'ok' : ''}">${w.count}${w.count >= goal ? ' ✓' : ''}</span></div>`).join('')}
+    </section>`;
     h += `<div class="card list">${sess.map((s) => {
       const sets = s.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0);
       const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
       return `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
-        <span class="m small">${min != null ? `${min} min · ` : ''}${sets} Sätze</span></span><span class="m">›</span></button>`;
+        <span class="m small">${min != null ? `${min} min · ` : ''}${plural(sets, 'Satz', 'Sätze')}${s.short ? ' · kurz' : ''}</span></span><span class="m">›</span></button>`;
     }).join('')}</div>`;
   }
   return h;
@@ -604,7 +652,7 @@ function renderSession() {
   if (!s) { S.view = 'history'; return renderHistory(); }
   const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span></header>
+    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span></header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
     <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
       <span class="right">${x.skipped ? '<span class="m">übersprungen</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${st.reps}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
@@ -780,19 +828,19 @@ const ACT = {
   go({ v }) { S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
   toggle({ k }) { S.open[k] = !S.open[k]; render(); },
   resume() { S.view = 'training'; awake(); render(); },
-  start({ p, d }) {
+  start({ p, d, short }) {
     if (S.active) {
       return modal({
         title: 'Es läuft schon ein Training',
         text: `${S.active.dayName}, seit ${fmtTime(S.active.startedAt)} Uhr. Fortsetzen oder verwerfen und neu starten?`,
         buttons: [
           { label: 'Fortsetzen', style: 'p', fn: () => ACT.resume() },
-          { label: 'Verwerfen und neu starten', style: 'danger', fn: () => { discardActive(); startTraining(p, d); } },
+          { label: 'Verwerfen und neu starten', style: 'danger', fn: () => { discardActive(); startTraining(p, d, !!short); } },
           { label: 'Abbrechen' },
         ],
       });
     }
-    startTraining(p, d);
+    startTraining(p, d, !!short);
   },
 
   // edit plan targets
@@ -884,6 +932,8 @@ const ACT = {
     saveActive(); render(); window.scrollTo(0, 0);
   },
   note() { const x = curEx(); x.showNote = !x.showNote; render(); },
+  setup() { curEx().editSetup = true; render(); $app.querySelector('input[data-change="setup"]')?.focus(); },
+  setupdone() { const el = $app.querySelector('input[data-change="setup"]'); if (el) CHANGE.setup(el); else { curEx().editSetup = false; render(); } },
   restadd({ s }) {
     const r = S.active.rest;
     r.endAt += Number(s) * 1000;
@@ -1147,6 +1197,19 @@ const CHANGE = {
     if (!Number.isNaN(v)) peSet(el.dataset.i, el.dataset.f, v);
     render();
   },
+  async setup(el) {
+    const x = curEx();
+    if (!x || !x.editSetup) return;
+    x.editSetup = false;
+    const old = S.exercises[x.exerciseId] || { id: x.exerciseId, name: x.name, load: 'total', aliases: [] };
+    const v = el.value.trim();
+    if (v !== (old.setup || '')) {
+      const rec = { ...old };
+      if (v) rec.setup = v; else delete rec.setup;
+      if (await putRecords({ exercises: [rec] }, 'Geräte-Einstellung')) { S.exercises[x.exerciseId] = rec; log('info', 'Geräte-Einstellung gespeichert', { exercise: x.exerciseId }); }
+    }
+    render();
+  },
   archive(el) { S.importDraft.archive = el.checked; },
   set(el) { setMeta('settings', { ...settings(), [el.dataset.k]: el.checked }); if (el.dataset.k === 'awake') keepAwake(el.checked && !!S.active); },
   shortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), shortcut: v }); },
@@ -1167,7 +1230,7 @@ document.addEventListener('change', (ev) => {
   if (!c) return;
   Promise.resolve().then(() => CHANGE[c]?.(ev.target)).catch((e) => log('error', `Eingabe „${c}“ fehlgeschlagen`, { msg: e.message, stack: e.stack }));
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.classList?.contains('num')) ev.target.blur(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.target.classList?.contains('num') || ev.target.dataset?.change === 'setup')) ev.target.blur(); });
 window.addEventListener('resize', () => drawCharts());
 
 // ---------- start ----------

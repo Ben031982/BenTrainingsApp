@@ -29,6 +29,24 @@ button:disabled { opacity: .4; cursor: default; }
 .appbar { display: flex; align-items: center; justify-content: center; gap: 8px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 17px; font-weight: 600; }
 .appbar .logo { width: 22px; height: 32px; flex: none; }
 .appbar b { color: var(--acc); font-weight: 600; }
+.setup { display: flex; align-items: center; gap: 10px; text-align: left; }
+.setup .field { flex: 1; }
+button.setup { display: block; padding: 6px 0; }
+.startrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.week, .cal { display: grid; gap: 10px; }
+.wrow { display: grid; grid-template-columns: repeat(7, 1fr) auto; align-items: center; gap: 6px; }
+.cal .wrow { grid-template-columns: 44px repeat(7, 1fr) 34px; gap: 4px; }
+.whead span { text-align: center; font-size: 11px; color: var(--mut); font-weight: 600; }
+.wd { display: grid; place-items: center; height: 30px; border-radius: 15px; background: #2a2e35; color: var(--mut); font-size: 12px; font-weight: 600; }
+.cal .wd { height: 22px; font-size: 0; }
+.wd.on { background: var(--acc); color: #1a0d05; }
+.wd.today { box-shadow: inset 0 0 0 2px var(--ink); }
+.wd.future { opacity: .45; }
+.wcount { font-size: 14px; color: var(--mut); text-align: right; min-width: 52px; }
+.cal .wcount { min-width: 0; }
+.wcount.ok { color: var(--ok); font-weight: 600; }
+.streak { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 600; color: var(--acc); }
+.flsm { width: 12px; height: 17px; }
 .v-training { padding-bottom: calc(var(--sab) + 28px); }
 
 h1 { font-size: 30px; line-height: 1.1; letter-spacing: -.02em; margin: 0; }

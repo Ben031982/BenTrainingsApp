@@ -52,8 +52,9 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 5. **Verlauf je Übung:** Gewichtskurve über die Zeit (Gainsfire-Daten grau, dann der neue Plan), Liste aller Trainings mit Sätzen, Bestwert.
 6. **Ausdauer (ab Version 1.2):** Das Laufband hat statt Sätzen eine Karte mit Dauer, Steigung und Tempo, ohne Pausentimer. Die Bewertung bezieht sich auf die Atmung (locker = singen geht, passt = reden geht, singen nicht, am Limit = reden fällt schwer). Im Verlauf stehen die Gesamtminuten und die Liste der Trainings.
 7. **Daten:** Plan einfügen, Export für Fitnesscoach, Komplettsicherung und Wiederherstellung, Erinnerung an die Sicherung.
-8. **Kopfleiste (ab Version 1.3):** Auf den Hauptseiten steht oben das Flammen-Logo mit „Bens FitnessApp“, im Training nicht. Auf dem Home-Bildschirm heißt die App „Bens Fitness“.
-9. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
+8. **Dranbleiben (ab Version 1.4):** Oben auf „Pläne“ die Karte „Diese Woche“ mit den Tagen Mo–So, „1 von 2“ und der Serie („3 Wochen in Folge“). Die laufende Woche bricht die Serie nicht, solange sie nicht vorbei ist. Das Wochenziel kommt aus dem Plan (`perWeek`, Standard 2). Unter „Verlauf“ → „Trainings“ ein Kalender der letzten 8 Wochen. Neben „Plan A starten“ der Knopf „Kurz · 4“ für die Kurzversion mit den ersten 4 Übungen. Je Übung eine Geräte-Einstellung (Freitext), die bei jedem Training oben steht; die Notiz je Übung heißt „Notiz / Beschwerden“.
+9. **Kopfleiste (ab Version 1.3):** Auf den Hauptseiten steht oben das Flammen-Logo mit „Bens FitnessApp“, im Training nicht. Auf dem Home-Bildschirm heißt die App „Bens Fitness“.
+10. **Protokoll:** Die App schreibt Fehler und wichtige Ereignisse (Import, Training gestartet/abgeschlossen, Wiederherstellung nach Neustart) in ein lokales Protokoll, begrenzt auf die letzten 300 Einträge. Unter „Mehr“ → „Protokoll“ lässt es sich ansehen, kopieren und teilen. Es wird nie automatisch verschickt und ist nicht Teil des Fitnesscoach-Exports.
 
 **Bewusst nicht in Version 1:** Übungen im Plan hinzufügen, entfernen oder umsortieren (das macht der Fitnesscoach), Wochenzyklen, Supersätze, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
 
@@ -90,7 +91,7 @@ Alternative, falls der Code doch privat sein soll: **Cloudflare Pages** (kostenl
 
 ## Ideen für später (Stand 7.12.2026)
 
-Noch nicht beschlossen, nur gesammelt. Reihenfolge nach Nutzen im Alltag.
+Gesammelt und vom Fitnesscoach bewertet (7.12.2026). Seine Reihenfolge: Wochenübersicht mit Serie, Ersatzübung, Aufwärmsätze, Übungsbilder, Geräte-Einstellungen, nur Neues teilen, Paket-Erinnerung, Bestwerte, Körpergewicht, Laufband-Kurve. Zusätzlich gewünscht: Kurzversion mit 4 Übungen, Feld für Beschwerden. Umgesetzt in 1.4: Wochenübersicht mit Serie, Kurzversion, Geräte-Einstellungen, „Notiz / Beschwerden“. Als Nächstes geplant: Paket 2 (1.5) Ersatzübung und Aufwärmsätze (2 Sätze mit 50 % und 75 % des Arbeitsgewichts, 6–8 Wdh., nur bei der ersten Übung je großer Muskelgruppe), Paket 3 (1.6) Übungsbilder nach den Angaben des Coaches (Hyperextensions: Hammer-Strength-Sitzmaschine).
 
 **Im Studio**
 1. **Ersatzübung bei belegtem Gerät:** Der Fitnesscoach liefert je Übung eine Alternative (z. B. Kurzhantel statt Maschine). In der App „Tauschen“ statt „Überspringen“, der Verlauf läuft unter der Ersatzübung weiter.

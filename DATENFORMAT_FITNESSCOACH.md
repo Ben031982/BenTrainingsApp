@@ -90,7 +90,8 @@ Jede Übung steht genau einmal im Katalog. Pläne und Trainings verweisen nur ü
 | `load` | ja, außer bei `cardio` | Wie das Gewicht gemeint ist, siehe unten. Bei Ausdauer-Übungen weglassen |
 | `stepKg` | nein | Kleinster Gewichtssprung am Gerät für die +/–-Tasten. Standard: `2.5` |
 | `aliases` | nein | Andere Namen derselben Übung, z. B. aus Gainsfire. Nur für die Zuordnung beim Import |
-| `note` | nein | Dauerhafter Hinweis zur Übung, z. B. Sitzeinstellung oder Technik. Steht im Training über der Übung, wenn die Übung im Plan keine eigene `note` hat |
+| `setup` | nein | Setzt **nur Ben in der App**: seine Geräte-Einstellung als Freitext, z. B. „Sitz 4, Rückenpolster 2“. Steht bei jedem Training über der Übung. Der Fitnesscoach übernimmt das Feld aus dem letzten Export unverändert oder lässt es weg (dann bleibt der Wert in der App erhalten) |
+| `note` | nein | Dauerhafter Hinweis zur Übung, z. B. Technik. Steht im Training über der Übung, wenn die Übung im Plan keine eigene `note` hat |
 
 **`load`** – was die eingetragene Zahl bedeutet:
 
@@ -140,6 +141,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `status` | nein | `"active"` (Standard) oder `"archived"`. Archivierte Planpakete erscheinen nicht mehr in der Übersicht, ihr Verlauf bleibt erhalten. Der Fitnesscoach lässt das Feld weg; die App setzt es |
 | `progression` | ja | `"double"` = Doppelprogression (siehe Abschnitt 6), `"none"` = keine Hinweise |
 | `defaultRestSec` | ja | Standard-Satzpause in Sekunden |
+| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Die App zeigt damit „Diese Woche: 1 von 2“ und die Serie (Wochen in Folge mit erreichtem Ziel) |
 | `note` | nein | Hinweis zum ganzen Plan, wird beim Import angezeigt |
 | `days` | ja | Trainingstage in der Reihenfolge, in der sie wechseln |
 
@@ -239,6 +241,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `startedAt` | ja | Beginn |
 | `endedAt` | nein | Ende. Bei Gainsfire: Beginn + Dauer |
 | `note` | nein | Notiz zum ganzen Training |
+| `short` | nein | `true`, wenn Ben die Kurzversion gewählt hat: nur die ersten 4 Übungen des Tages (für Tage mit wenig Energie). Fehlende Übungen sind dann kein Auslassen |
 | `exercises` | ja | Übungen in tatsächlicher Reihenfolge |
 
 **Übung im Training** (`exercises[]`)
@@ -250,7 +253,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `target` | nein | Kopie der Planvorgabe an diesem Tag: `sets`, `repsMin`, `repsMax`, `weightKg`, bei Ausdauer `minutes`, `inclinePct`, `speedKmh`. `null`, wenn die Übung spontan dazukam oder aus Gainsfire stammt |
 | `sets` | ja | Gemachte Sätze. Leer, wenn die Übung übersprungen wurde |
 | `skipped` | nein | `true`, wenn die Übung bewusst ausgelassen wurde |
-| `note` | nein | Notiz zur Übung |
+| `note` | nein | Notiz zur Übung, auch Beschwerden (in der App beschriftet mit „Notiz / Beschwerden“, z. B. „zieht im Ellbogen“) |
 
 **Satz** (`sets[]`)
 
@@ -340,7 +343,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2) und je Woche
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
-- Trainingshäufigkeit (Abstand zwischen `startedAt`), ausgelassene Übungen (`skipped`), Notizen
+- Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
 - echte Pausen aus den `at`-Zeitpunkten
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)
 
