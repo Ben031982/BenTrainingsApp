@@ -88,6 +88,28 @@ Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder
 
 Alternative, falls der Code doch privat sein soll: **Cloudflare Pages** (kostenlos, privates Repository möglich). Für Option C (Push) wäre Cloudflare ohnehin der passende Ort.
 
+## Ideen für später (Stand 7.12.2026)
+
+Noch nicht beschlossen, nur gesammelt. Reihenfolge nach Nutzen im Alltag.
+
+**Im Studio**
+1. **Ersatzübung bei belegtem Gerät:** Der Fitnesscoach liefert je Übung eine Alternative (z. B. Kurzhantel statt Maschine). In der App „Tauschen“ statt „Überspringen“, der Verlauf läuft unter der Ersatzübung weiter.
+2. **Geräte-Einstellungen merken:** Sitzhöhe, Polster, Griff einmal eintragen, die App zeigt sie bei jedem Training über der Übung.
+3. **Aufwärmsätze:** leichte Sätze vor der ersten schweren Übung, die mitlaufen, aber nicht in die Wertung zählen.
+4. **Übungsbilder als eigene Zeichnungen:** je Übung eine schlichte Strichfigur in den App-Farben mit Start- (grau) und Endstellung (orange) und einem Satz zur Technik. Funktioniert offline, sieht einheitlich aus, zeigt aber ein allgemeines Gerät. Neue Übungen werden nachgezeichnet. Eine Probe für Hyperextensions gab es am 7.12.2026. Ergänzend denkbar: eigenes Foto vom Gerät aus der App heraus (bleibt auf dem iPhone, nicht im Coach-Export) und ein Knopf „Bild suchen“ für die Bildersuche zum Übungsnamen. Bilder aus der Websuche werden nicht in die App kopiert (Urheberrecht).
+
+**Fortschritt und Motivation**
+5. **Wochenübersicht:** Kalender mit Trainingstagen und Serie, z. B. „3 Wochen in Folge 2× pro Woche“.
+6. **Bestwerte feiern:** Am Trainingsende „Neuer Bestwert: Beinpresse 115 kg × 10“.
+7. **Körpergewicht und Maße:** gelegentlich eintragen, mit Kurve; geht auch an den Fitnesscoach.
+8. **Laufband-Verlauf als Kurve:** Dauer und Steigung über die Wochen.
+
+**Zusammenarbeit mit dem Fitnesscoach**
+9. **Erinnerung ans nächste Planpaket:** Das Paket nennt, bis wann es gilt; an dem Tag zeigt die App „Neues Paket beim Coach anfordern“.
+10. **„Neu seit dem letzten Teilen“:** Die App merkt sich, was schon geteilt wurde, und teilt nur neue Trainings.
+
+**Als Web-App nicht oder nur mit großem Aufwand:** Apple Watch, Apple Health, Mitteilungen auf dem Sperrbildschirm ohne Kurzbefehl (bräuchte einen Server), automatische Cloud-Sicherung.
+
 ## Offene Punkte
 
 1. ~~Kurzhanteln in Gainsfire~~ – geklärt am 6.12.2026: Gainsfire zeigt das Gewicht **je Hand** (`perHand`), die Umwandlung übernimmt es unverändert.
