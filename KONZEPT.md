@@ -93,6 +93,14 @@ Alternative, falls der Code doch privat sein soll: **Cloudflare Pages** (kostenl
 
 Gesammelt und vom Fitnesscoach bewertet (7.12.2026). Seine Reihenfolge: Wochenübersicht mit Serie, Ersatzübung, Aufwärmsätze, Übungsbilder, Geräte-Einstellungen, nur Neues teilen, Paket-Erinnerung, Bestwerte, Körpergewicht, Laufband-Kurve. Zusätzlich gewünscht: Kurzversion mit 4 Übungen, Feld für Beschwerden. Umgesetzt in 1.4: Wochenübersicht mit Serie, Kurzversion, Geräte-Einstellungen, „Notiz / Beschwerden“. Als Nächstes geplant: Paket 2 (1.5) Ersatzübung und Aufwärmsätze (2 Sätze mit 50 % und 75 % des Arbeitsgewichts, 6–8 Wdh., nur bei der ersten Übung je großer Muskelgruppe), Paket 3 (1.6) Übungsbilder nach den Angaben des Coaches (Hyperextensions: Hammer-Strength-Sitzmaschine).
 
+**Plan für Paket 3, Übungsbilder (beschlossen 7.12.2026):** Die Zeichnungen stecken in den Daten, nicht im App-Code, damit neue Übungen keine neue App-Version brauchen.
+- Katalogfeld `image` (optional) mit der Zeichnung als SVG-Text, etwa 1–2 KB je Übung. Neue Übungen bringt der Fitnesscoach mit Zeichnung im selben JSON; der Import aktualisiert das Bild über die Übungs-`id`.
+- Einheitlicher Stil über eine Zeichenvorlage in der Formatbeschreibung: feste Bildgröße, Startstellung grau, Endstellung orange, gleiche Strichstärke und Hintergrund, dazu der Technik-Satz (`note`).
+- Die ersten 17 Zeichnungen erstellt Claude Code nach den Coach-Angaben als Importdatei. Danach pflegt der Coach neue Übungen selbst; missglückte Zeichnungen überarbeitet Claude Code.
+- Die App zeigt das SVG nur als Bild (`<img>` mit Data-URL), dadurch kann darin nichts ausgeführt werden.
+- In der Sicherung sind die Bilder enthalten, im Export für den Coach nicht. Fehlt `image` in einer importierten Übung, bleibt das vorhandene Bild erhalten.
+- Ohne Bild zeigt die App den Knopf „Bild suchen“ (Bildersuche zum Übungsnamen).
+
 **Im Studio**
 1. **Ersatzübung bei belegtem Gerät:** Der Fitnesscoach liefert je Übung eine Alternative (z. B. Kurzhantel statt Maschine). In der App „Tauschen“ statt „Überspringen“, der Verlauf läuft unter der Ersatzübung weiter.
 2. **Geräte-Einstellungen merken:** Sitzhöhe, Polster, Griff einmal eintragen, die App zeigt sie bei jedem Training über der Übung.
