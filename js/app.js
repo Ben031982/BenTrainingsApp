@@ -193,6 +193,8 @@ function backupReminder() {
 const WDL = ['M', 'D', 'M', 'D', 'F', 'S', 'S'];
 /** Short version for low-energy days: only the first exercises of the day (the coach's suggestion: 4). */
 const SHORT_N = 4;
+/** Rest after a warm-up set (seconds); warm-ups are light, a short break is enough. */
+const WARMUP_REST = 60;
 
 /** Seven day cells Monday to Sunday; trained days filled, today outlined. */
 function weekCells(start, days) {
@@ -245,7 +247,7 @@ function renderPlans() {
         <div class="ah"><b class="pn">${esc(d.name)}</b>${side}</div>
         <span class="m small">${plural(d.exercises.length, 'Übung', 'Übungen')} · ${nSets} Sätze · ${last ? `zuletzt ${fmtDay(last.startedAt)}` : 'noch nicht trainiert'}</span>
         ${open
-          ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>`
+          ? `<ol class="exlist">${d.exercises.map((x) => `<li><span>${esc(exName(x.exerciseId))}${x.warmup ? ' <span class="m small">+ Aufwärmen</span>' : ''}${x.alternatives?.length ? `<br><span class="m small">Ersatz: ${esc(x.alternatives.map((q) => exName(q.exerciseId)).join(', '))}</span>` : ''}</span><span class="m">${esc(targetText(x, x.exerciseId))}</span></li>`).join('')}</ol>`
           : `<button class="ex" data-act="toggle" data-k="${esc(key)}" aria-label="Übungen anzeigen">${esc(d.exercises.map((x) => exName(x.exerciseId)).join(', '))}</button>`}
         <div class="cardlinks"><button class="linklike small" data-act="toggle" data-k="${esc(key)}">${open ? 'Weniger anzeigen' : 'Alle Übungen'}</button>
           <button class="linklike small" data-act="editplan" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Werte ändern</button></div>
@@ -357,10 +359,10 @@ function stepper(kind, value, unit, mode) {
   </div>`;
 }
 
-function effortRow(i, r) {
+function effortRow(i, r, no = i + 1) {
   const cardio = M.isCardio(r);
   // for cardio the rating means breathing, otherwise "passt" would be ambiguous
-  return `<div class="effort${cardio ? ' ec' : ''}"><span class="m small">${cardio ? 'Wie war die Atmung?' : `Wie war Satz ${i + 1}?`}</span>${M.EFFORTS.map((e) => `<button class="chip ${r.effort === e ? 'on' : ''}" data-act="effort" data-i="${i}" data-e="${e}">${M.EFFORT_LABEL[e]}</button>`).join('')}
+  return `<div class="effort${cardio ? ' ec' : ''}"><span class="m small">${cardio ? 'Wie war die Atmung?' : `Wie war Satz ${no}?`}</span>${M.EFFORTS.map((e) => `<button class="chip ${r.effort === e ? 'on' : ''}" data-act="effort" data-i="${i}" data-e="${e}">${M.EFFORT_LABEL[e]}</button>`).join('')}
     ${cardio ? '<span class="m small ehelp">locker = singen geht · passt = reden geht, singen nicht · am Limit = reden fällt schwer</span>' : ''}</div>`;
 }
 
@@ -369,7 +371,8 @@ function renderTraining() {
   const x = curEx();
   const n = a.exercises.length;
   const last = M.exerciseHistory(M.sortedSessions(S), x.exerciseId)[0];
-  const done = x.rows.filter((r) => r.done).length;
+  const done = x.rows.filter((r) => r.done && !r.warm).length;
+  const anyDone = x.rows.some((r) => r.done);
   const complete = exDone(x);
   let h = `<header class="ah top"><span><b>${esc(a.dayName)}</b>${a.short ? ' <span class="m">kurz</span>' : ''} <span class="m">· <span data-elapsed>${fmtDur((Date.now() - M.ms(a.startedAt)) / 1000)}</span></span></span>
     <button class="linklike acc strong" data-act="end">Beenden</button></header>`;
@@ -377,6 +380,7 @@ function renderTraining() {
   h += `<div class="extitle"><div class="ah"><h2>${esc(x.name)}</h2><span class="m">${a.cur + 1} / ${n}</span></div>
     <div class="m">Ziel ${esc(targetText(x.target, x.exerciseId))}</div>
     ${x.planNote ? `<div class="pnote">${esc(x.planNote)}</div>` : ''}
+    ${swapLine(x, anyDone)}
     ${setupLine(x)}
     <div class="small last">${last
       ? `<span class="m">Letztes Mal ${fmtDay(last.session.startedAt)}${last.session.source === 'gainsfire' ? ' (Gainsfire)' : ''}:</span> ${esc(setsText(last.entry.sets))}`
@@ -400,15 +404,15 @@ function renderTraining() {
       h += `<div class="act">
         <div class="row2">${stepper('w', r.weightKg, 'kg', 'decimal')}${stepper('r', r.reps, 'Wdh.', 'numeric')}</div>
         <div class="actfoot"><button class="chip" data-act="step">Schritt ${kg(stepFor(x.exerciseId))} kg</button>
-          ${i >= x.target.sets && !r.done ? '<button class="linklike small" data-act="delset">Satz entfernen</button>' : `<span class="m small">Satz ${i + 1} von ${x.rows.length}</span>`}</div>
-        <button class="bigck" data-act="check">${I.check}${r.done ? 'Änderung speichern' : `Satz ${i + 1} erledigt`}</button>
+          ${canDelete(x, i) ? `<button class="linklike small" data-act="delset">${r.warm ? 'Aufwärmsatz weglassen' : 'Satz entfernen'}</button>` : `<span class="m small">${rowLabel(x, i, true)}</span>`}</div>
+        <button class="bigck" data-act="check">${I.check}${r.done ? 'Änderung speichern' : `${rowLabel(x, i)} erledigt`}</button>
       </div>`;
     } else {
-      h += `<button class="set ${r.done ? 'd' : 'w'}" data-act="sel" data-i="${i}"><span class="n">${M.isCardio(r) ? '' : i + 1}</span>
-        <span><b>${esc(rowText(r))}</b>${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : ''}</span>
+      h += `<button class="set ${r.done ? 'd' : 'w'} ${r.warm ? 'warm' : ''}" data-act="sel" data-i="${i}"><span class="n">${M.isCardio(r) ? '' : r.warm ? 'A' : workNo(x, i)}</span>
+        <span>${r.warm ? '<span class="m small">Aufwärmen</span> ' : ''}<b>${esc(rowText(r))}</b>${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : ''}</span>
         <span class="ck">${r.done ? I.check : ''}</span></button>`;
     }
-    if (i === x.lastDone && r.done && i !== x.sel) h += effortRow(i, r);
+    if (i === x.lastDone && r.done && !r.warm && i !== x.sel) h += effortRow(i, r, workNo(x, i));
   });
   h += '</div>';
   const cardio = M.isCardio(x.target);
@@ -422,6 +426,24 @@ function renderTraining() {
     : `<button class="btn ${allDone ? 'p' : ''}" data-act="end">Abschließen</button>`}</div>`;
   if (next) h += `<div class="m small">Danach: ${esc(next.name)} · ${esc(targetText(next.target, next.exerciseId))}</div>`;
   return h;
+}
+
+const nWarm = (x) => x.rows.filter((r) => r.warm).length;
+/** Number of a working set (warm-up rows come first and are not counted). */
+const workNo = (x, i) => i - nWarm(x) + 1;
+const workCount = (x) => x.rows.length - nWarm(x);
+function rowLabel(x, i, long = false) {
+  if (x.rows[i].warm) return long ? `Aufwärmen ${i + 1} von ${nWarm(x)}` : `Aufwärmsatz ${i + 1}`;
+  return long ? `Satz ${workNo(x, i)} von ${workCount(x)}` : `Satz ${workNo(x, i)}`;
+}
+/** Open warm-up rows and extra sets beyond the target may be removed. */
+const canDelete = (x, i) => !x.rows[i].done && (x.rows[i].warm || workNo(x, i) > x.target.sets);
+
+/** "Gerät belegt? Tauschen" while nothing is done yet; after a swap, the way back. */
+function swapLine(x, anyDone) {
+  if (x.skipped || !x.alternatives?.length) return '';
+  if (x.replaces) return `<div class="small swap"><span class="m">Ersatz für ${esc(exName(x.replaces))}</span>${anyDone ? '' : ' · <button class="linklike acc" data-act="swap">ändern</button>'}</div>`;
+  return anyDone ? '' : '<button class="linklike small acc swap" data-act="swap">Gerät belegt? Ersatzübung</button>';
 }
 
 /** Machine settings (seat height, pads, grip): saved with the exercise, shown at every training. */
@@ -440,9 +462,9 @@ function nextSetText() {
   const a = S.active;
   const x = curEx();
   const r = x.rows[x.sel];
-  if (r && !r.done) return `${x.name} · Satz ${x.sel + 1} · ${rowText(r)}`;
+  if (r && !r.done) return `${x.name} · ${rowLabel(x, x.sel)} · ${rowText(r)}`;
   const nx = a.exercises.slice(a.cur + 1).find((e) => !e.skipped && !exDone(e));
-  if (nx) { const i = nx.rows.findIndex((q) => !q.done); return M.isCardio(nx.rows[i]) ? `${nx.name} · ${rowText(nx.rows[i])}` : `${nx.name} · Satz ${i + 1} · ${rowText(nx.rows[i])}`; }
+  if (nx) { const i = nx.rows.findIndex((q) => !q.done); return M.isCardio(nx.rows[i]) ? `${nx.name} · ${rowText(nx.rows[i])}` : `${nx.name} · ${rowLabel(nx, i)} · ${rowText(nx.rows[i])}`; }
   return 'Training abschließen';
 }
 
@@ -457,7 +479,7 @@ function renderRest() {
   return `<div class="dim" data-act="restclose"></div>
   <div class="sheet ${over ? 'over' : ''}" role="dialog" aria-label="Satzpause">
     <div class="grab"></div>
-    ${done?.done ? effortRow(x.lastDone, done) : ''}
+    ${done?.done && !done.warm ? effortRow(x.lastDone, done, workNo(x, x.lastDone)) : ''}
     <div class="m center" data-rest-label>${over ? 'Pause vorbei' : 'Pause'}</div>
     <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="10"/>
       <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${CIRC * (1 - Math.max(0, rem) / r.total)}" transform="rotate(-90 90 90)"/></svg>
@@ -477,19 +499,14 @@ function startTraining(planId, dayId, short = false) {
   const now = new Date();
   S.active = {
     id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null, short,
-    exercises: (short ? day.exercises.slice(0, SHORT_N) : day.exercises).map((x) => {
-      const target = M.targetOf(x);
-      const hist = M.exerciseHistory(sess, x.exerciseId);
-      const t = { ...target, changedAt: x.changedAt };
-      const rows = M.prefillSets(t, plan, hist).map((r) => ({ ...r, done: false }));
-      return {
-        exerciseId: x.exerciseId, name: exName(x.exerciseId), target,
-        restSec: x.restSec || plan.defaultRestSec, planNote: x.note || S.exercises[x.exerciseId]?.note || '',
-        hint: M.progressionHint(t, plan, hist, stepFor(x.exerciseId)), hintTaken: false,
-        orig: rows.map(({ done, ...r }) => r),
-        rows, sel: 0, lastDone: null, skipped: false, note: '', showNote: false,
-      };
-    }),
+    exercises: (short ? day.exercises.slice(0, SHORT_N) : day.exercises).map((x) => ({
+      ...exerciseRows(plan, sess, x.exerciseId, M.targetOf(x), { changedAt: x.changedAt, warmup: x.warmup }),
+      planNote: x.note || S.exercises[x.exerciseId]?.note || '',
+      restSec: x.restSec || plan.defaultRestSec,
+      warmup: !!x.warmup, alternatives: x.alternatives || [],
+      main: { exerciseId: x.exerciseId, target: M.targetOf(x), changedAt: x.changedAt, note: x.note || '' },
+      skipped: false, note: '', showNote: false,
+    })),
   };
   log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name, short });
   S.view = 'training';
@@ -497,6 +514,42 @@ function startTraining(planId, dayId, short = false) {
   awake();
   render();
   window.scrollTo(0, 0);
+}
+
+/**
+ * Pre-filled rows of one exercise (warm-ups first) plus hint. Used at the start and when swapping
+ * to a substitute exercise.
+ */
+function exerciseRows(plan, sess, exerciseId, target, { changedAt, warmup, replaces } = {}) {
+  const hist = M.exerciseHistory(sess, exerciseId);
+  const t = { ...target, changedAt };
+  const work = M.prefillSets(t, plan, hist).map((r) => ({ ...r, done: false }));
+  const warm = warmup && !M.isCardio(target) && work.length
+    ? M.warmupSets(work[0].weightKg, stepFor(exerciseId)).map((r) => ({ ...r, warm: true, done: false }))
+    : [];
+  const rows = [...warm, ...work];
+  return {
+    exerciseId, name: exName(exerciseId), target, replaces: replaces || null,
+    hint: M.progressionHint(t, plan, hist, stepFor(exerciseId)), hintTaken: false,
+    orig: rows.map(({ done, ...r }) => r),
+    rows, sel: 0, lastDone: null,
+  };
+}
+
+/** Swaps the current exercise to a substitute (index into alternatives) or back to the plan's exercise (-1). */
+function swapTo(n) {
+  const a = S.active;
+  const x = curEx();
+  const plan = S.plans[a.planId] || { startDate: '0000-01-01', progression: 'none' };
+  const sess = M.sortedSessions(S);
+  const alt = n >= 0 ? x.alternatives[n] : null;
+  const next = alt
+    ? exerciseRows(plan, sess, alt.exerciseId, M.altTarget(x.main.target, alt), { warmup: x.warmup, replaces: x.main.exerciseId })
+    : exerciseRows(plan, sess, x.main.exerciseId, x.main.target, { changedAt: x.main.changedAt, warmup: x.warmup });
+  Object.assign(x, next, { planNote: alt ? S.exercises[alt.exerciseId]?.note || '' : x.main.note || S.exercises[x.main.exerciseId]?.note || '' });
+  log('info', alt ? 'Ersatzübung gewählt' : 'Zurück zur Planübung', { from: x.main.exerciseId, to: x.exerciseId });
+  saveActive();
+  render();
 }
 
 function discardActive() {
@@ -654,7 +707,7 @@ function renderSession() {
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
     <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span></header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
-    <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
+    <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
       <span class="right">${x.skipped ? '<span class="m">übersprungen</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${st.reps}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
     <div class="row2"><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Teilen</button><button class="btn danger" data-act="delsession" data-id="${esc(s.id)}">Löschen</button></div>`;
 }
@@ -888,7 +941,8 @@ const ACT = {
     x.sel = x.rows.findIndex((q) => !q.done);
     if (!wasDone) {
       // no rest after the last set of an exercise: changing and setting up the next machine takes long enough
-      S.active.rest = x.sel >= 0 ? { endAt: Date.now() + x.restSec * 1000, total: x.restSec, beeped: false } : null;
+      const sec = r.warm ? WARMUP_REST : x.restSec;
+      S.active.rest = x.sel >= 0 ? { endAt: Date.now() + sec * 1000, total: sec, beeped: false } : null;
     }
     saveActive();
     render();
@@ -897,7 +951,9 @@ const ACT = {
   hint() {
     const x = curEx();
     x.hintTaken = true;
-    x.rows.forEach((r) => { if (!r.done) { r.weightKg = x.hint.toKg; r.reps = x.hint.reps; } });
+    x.rows.forEach((r) => { if (!r.done && !r.warm) { r.weightKg = x.hint.toKg; r.reps = x.hint.reps; } });
+    const warm = M.warmupSets(x.hint.toKg, stepFor(x.exerciseId));
+    x.rows.filter((r) => r.warm).forEach((r, i) => { if (!r.done && warm[i]) r.weightKg = warm[i].weightKg; });
     log('info', 'Steigerung übernommen', { exercise: x.exerciseId, to: x.hint.toKg });
     saveActive(); render();
   },
@@ -917,7 +973,11 @@ const ACT = {
   },
   delset() {
     const x = curEx();
-    if (x.sel >= x.target.sets && !x.rows[x.sel]?.done) x.rows.splice(x.sel, 1);
+    if (x.rows[x.sel] && canDelete(x, x.sel)) {
+      x.rows.splice(x.sel, 1);
+      x.orig.splice(x.sel, 1);
+      if (x.lastDone != null && x.lastDone > x.sel) x.lastDone--;
+    }
     x.sel = x.rows.findIndex((q) => !q.done);
     saveActive(); render();
   },
@@ -932,6 +992,12 @@ const ACT = {
     saveActive(); render(); window.scrollTo(0, 0);
   },
   note() { const x = curEx(); x.showNote = !x.showNote; render(); },
+  swap() {
+    const x = curEx();
+    const items = x.alternatives.map((alt, n) => ({ label: `${exName(alt.exerciseId)} · ${targetText(M.altTarget(x.main.target, alt), alt.exerciseId)}`, fn: () => swapTo(n) }));
+    if (x.replaces) items.unshift({ label: `Zurück zu ${exName(x.main.exerciseId)}`, style: 'p', fn: () => swapTo(-1) });
+    modal({ title: 'Ersatzübung', text: x.replaces ? '' : `Statt ${exName(x.main.exerciseId)}. Die Ersatzübung hat ihren eigenen Verlauf.`, buttons: [...items, { label: 'Abbrechen' }] });
+  },
   setup() { curEx().editSetup = true; render(); $app.querySelector('input[data-change="setup"]')?.focus(); },
   setupdone() { const el = $app.querySelector('input[data-change="setup"]'); if (el) CHANGE.setup(el); else { curEx().editSetup = false; render(); } },
   restadd({ s }) {
@@ -1137,10 +1203,11 @@ function cycleStep(id) {
   setMeta('steps', { ...(S.meta.steps || {}), [id]: vals[(vals.indexOf(stepFor(id)) + 1) % vals.length] });
 }
 
-/** Sets the weight of the selected set; later open sets follow, since one usually keeps the weight. */
+/** Sets the weight of the selected set; later open sets of the same kind follow (warm-ups stay apart). */
 function setWeight(x, w) {
+  const warm = !!x.rows[x.sel].warm;
   x.rows[x.sel].weightKg = w;
-  for (let j = x.sel + 1; j < x.rows.length; j++) if (!x.rows[j].done) x.rows[j].weightKg = w;
+  for (let j = x.sel + 1; j < x.rows.length; j++) if (!x.rows[j].done && !!x.rows[j].warm === warm) x.rows[j].weightKg = w;
 }
 
 const CARDIO_FIELD = { min: 'minutes', inc: 'inclinePct', spd: 'speedKmh' };

@@ -21,6 +21,31 @@ export function targetOf(x) {
   return t;
 }
 
+/**
+ * Target of a substitute exercise: its own fields win, missing ones come from the main exercise
+ * (sets and rep range for strength, minutes for cardio). Weight always comes from the substitute.
+ */
+export function altTarget(main, alt) {
+  if (isCardio(alt) || (isCardio(main) && alt.weightKg == null)) {
+    const t = { minutes: alt.minutes ?? main.minutes };
+    if (alt.inclinePct != null) t.inclinePct = alt.inclinePct;
+    if (alt.speedKmh != null) t.speedKmh = alt.speedKmh;
+    return t;
+  }
+  return {
+    sets: alt.sets ?? main.sets ?? 2,
+    repsMin: alt.repsMin ?? main.repsMin ?? 8,
+    repsMax: alt.repsMax ?? main.repsMax ?? 12,
+    weightKg: alt.weightKg,
+  };
+}
+
+/** Warm-up before the first working set: 50 % × 8 and 75 % × 6, rounded to the exercise's weight step. */
+export const WARMUP = [{ pct: 0.5, reps: 8 }, { pct: 0.75, reps: 6 }];
+export function warmupSets(workKg, step = DEFAULT_STEP) {
+  return WARMUP.map(({ pct, reps }) => ({ weightKg: roundKg(Math.round((workKg * pct) / step) * step), reps }));
+}
+
 /** Copies the cardio fields that are set. */
 function cardioPart(x) {
   const o = {};
@@ -165,6 +190,22 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
           if (!(isNum(x?.weightKg) && x.weightKg >= 0)) err(`${wx}: „weightKg“ muss eine Zahl sein, z. B. 12.5.`);
         }
         if (x?.restSec != null && !(isInt(x.restSec) && x.restSec > 0)) err(`${wx}: „restSec“ muss eine ganze Zahl > 0 sein.`);
+        if (x?.warmup != null && typeof x.warmup !== 'boolean') err(`${wx}: „warmup“ muss true oder false sein.`);
+        if (x?.alternatives != null) {
+          if (!Array.isArray(x.alternatives)) err(`${wx}: „alternatives“ muss eine Liste sein.`);
+          else x.alternatives.forEach((a, n) => {
+            const wa = `${wx}, Ersatz ${n + 1}`;
+            ref(a?.exerciseId, wa);
+            if (isCardio(a) || (isCardio(x) && a?.weightKg == null)) {
+              if (a?.minutes != null && !(isNum(a.minutes) && a.minutes > 0)) err(`${wa}: „minutes“ muss eine Zahl > 0 sein.`);
+              cardioOptional(a ?? {}, wa);
+            } else {
+              if (!(isNum(a?.weightKg) && a.weightKg >= 0)) err(`${wa}: „weightKg“ fehlt (Startgewicht der Ersatzübung).`);
+              if (a?.sets != null && !(isInt(a.sets) && a.sets > 0)) err(`${wa}: „sets“ muss eine ganze Zahl > 0 sein.`);
+              if ((a?.repsMin != null || a?.repsMax != null) && !(isInt(a.repsMin) && isInt(a.repsMax) && a.repsMin > 0 && a.repsMax >= a.repsMin)) err(`${wa}: „repsMin“/„repsMax“ sind ungültig.`);
+            }
+          });
+        }
         if (x?.changedAt != null && !isTs(x.changedAt)) err(`${wx}: „changedAt“ ist kein gültiger Zeitpunkt.`);
       });
     });
@@ -181,6 +222,11 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     s.exercises.forEach((x, k) => {
       const wx = `${w}, Übung ${k + 1}`;
       ref(x?.exerciseId, wx);
+      if (x?.replaces != null && !isId(x.replaces)) err(`${wx}: „replaces“ ist keine gültige Übungs-ID.`);
+      if (x?.warmupSets != null) {
+        if (!Array.isArray(x.warmupSets)) err(`${wx}: „warmupSets“ muss eine Liste sein.`);
+        else x.warmupSets.forEach((st, m) => { if (!(isNum(st?.weightKg) && st.weightKg >= 0 && isInt(st?.reps) && st.reps >= 0)) err(`${wx}, Aufwärmsatz ${m + 1}: „weightKg“ oder „reps“ ungültig.`); });
+      }
       if (!Array.isArray(x?.sets)) { err(`${wx}: „sets“ fehlt.`); return; }
       x.sets.forEach((st, m) => {
         if (isCardio(st)) {
@@ -456,13 +502,20 @@ export function finishSession(active, endedAt = localISO()) {
     ...(active.short ? { short: true } : {}),
     exercises: active.exercises
       .map((x) => {
-        const sets = x.rows.filter((r) => r.done).map((r) => {
+        const warm = x.rows.filter((r) => r.done && r.warm).map((r) => {
+          const s = { weightKg: r.weightKg, reps: r.reps };
+          if (r.at) s.at = r.at;
+          return s;
+        });
+        const sets = x.rows.filter((r) => r.done && !r.warm).map((r) => {
           const s = isCardio(r) ? cardioPart(r) : { weightKg: r.weightKg, reps: r.reps };
           if (r.effort) s.effort = r.effort;
           if (r.at) s.at = r.at;
           return s;
         });
         const e = { exerciseId: x.exerciseId, name: x.name, target: x.target, sets, note: x.note || '' };
+        if (warm.length) e.warmupSets = warm;
+        if (x.replaces) e.replaces = x.replaces;
         if (x.skipped && !sets.length) e.skipped = true;
         return e;
       })

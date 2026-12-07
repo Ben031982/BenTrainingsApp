@@ -224,6 +224,44 @@ try {
   eq('Kurzversion wird im Training vermerkt', M.finishSession({ ...active, short: true }, '2026-12-06T18:30:00+01:00').short, true);
   yes('Normales Training ohne Kurz-Vermerk', !('short' in sess));
 
+  // substitutes and warm-up sets
+  const alf = structuredClone(w12);
+  alf.exercises.push({ id: 'kh-bankdruecken-flach', name: 'Kurzhantel-Bankdrücken flach', load: 'perHand', aliases: [] });
+  alf.exercises.push({ id: 'crosstrainer', name: 'Crosstrainer', kind: 'cardio', aliases: [] });
+  alf.exercises.push({ id: 'laufband-steigung', name: 'Laufband Steigung', kind: 'cardio', aliases: [] });
+  const bd = alf.plans[0].days[0].exercises[0];
+  bd.warmup = true;
+  bd.alternatives = [{ exerciseId: 'kh-bankdruecken-flach', weightKg: 12.5 }];
+  alf.plans[0].days[0].exercises.push({ exerciseId: 'laufband-steigung', minutes: 10, inclinePct: 9, speedKmh: 5, alternatives: [{ exerciseId: 'crosstrainer' }] });
+  const va = M.validateFile(alf);
+  yes('Plan mit Ersatzübungen und Aufwärmen ist gültig', va.ok, va.errors.join(' | '));
+  const alBad = structuredClone(alf);
+  alBad.plans[0].days[0].exercises[0].alternatives = [{ exerciseId: 'kh-bankdruecken-flach' }];
+  yes('Ersatz ohne Startgewicht wird erkannt', M.validateFile(alBad).errors.some((e) => e.includes('Startgewicht')), M.validateFile(alBad).errors.join(' | '));
+  const alBad2 = structuredClone(alf);
+  alBad2.plans[0].days[0].exercises[0].alternatives = [{ exerciseId: 'gibt-es-nicht', weightKg: 10 }];
+  yes('Ersatz ohne Katalogeintrag wird erkannt', M.validateFile(alBad2).errors.some((e) => e.includes('gibt-es-nicht')));
+  eq('Ersatz übernimmt Sätze und Wdh., Gewicht eigen', M.altTarget(M.targetOf(bd), bd.alternatives[0]), { sets: 2, repsMin: 8, repsMax: 12, weightKg: 12.5 });
+  eq('Ausdauer-Ersatz übernimmt die Minuten', M.altTarget({ minutes: 10, inclinePct: 9, speedKmh: 5 }, { exerciseId: 'crosstrainer' }), { minutes: 10 });
+  eq('Aufwärmsätze 50 % und 75 %, auf 2,5 kg gerundet', M.warmupSets(35), [{ weightKg: 17.5, reps: 8 }, { weightKg: 27.5, reps: 6 }]);
+  eq('Aufwärmsätze mit Schritt 1 kg', M.warmupSets(47.5, 1), [{ weightKg: 24, reps: 8 }, { weightKg: 36, reps: 6 }]);
+  const aw = {
+    id: 's-2026-12-09-1800', planId: plan.id, dayId: 'A', dayName: 'Plan A', startedAt: '2026-12-09T18:00:00+01:00', note: '',
+    exercises: [{ exerciseId: 'kh-bankdruecken-flach', name: 'Kurzhantel-Bankdrücken flach', replaces: 'bankdruecken-geraet', target: { sets: 2, repsMin: 8, repsMax: 12, weightKg: 12.5 },
+      rows: [{ weightKg: 5, reps: 8, warm: true, done: true }, { weightKg: 10, reps: 6, warm: true, done: true }, { weightKg: 12.5, reps: 12, done: true }, { weightKg: 12.5, reps: 12, done: true }], note: '' }],
+  };
+  const aws = M.finishSession(aw, '2026-12-09T18:40:00+01:00');
+  eq('Aufwärmsätze getrennt gespeichert', aws.exercises[0].warmupSets, [{ weightKg: 5, reps: 8 }, { weightKg: 10, reps: 6 }]);
+  eq('Arbeitssätze ohne Aufwärmen', aws.exercises[0].sets.length, 2);
+  eq('Ersatz vermerkt die Planübung', aws.exercises[0].replaces, 'bankdruecken-geraet');
+  eq('Aufwärmen zählt nicht als Satz', M.sessionSummary(aws, []).sets, 2);
+  const sa = fresh();
+  M.applyImport(sa, va.data);
+  sa.sessions[aws.id] = aws;
+  const expA = M.buildExport(sa, { full: true });
+  yes('Export mit Ersatz und Aufwärmen ist gültig', M.validateFile(expA).ok, M.validateFile(expA).errors.join(' | '));
+  eq('Steigerungshinweis ignoriert Aufwärmen', M.progressionHint({ sets: 2, repsMin: 8, repsMax: 12, weightKg: 12.5 }, sa.plans[plan.id], M.exerciseHistory(M.sortedSessions(sa), 'kh-bankdruecken-flach')), { fromKg: 12.5, toKg: 15, reps: 8, repsMax: 12 });
+
   yes('localISO hat Zeitzone', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(M.localISO()));
   eq('Session-ID ohne Kollision', M.newSessionId({ sessions: { 's-2026-12-06-1800': {} } }, new Date(2026, 11, 6, 18, 0)), 's-2026-12-06-1800-2');
 } catch (e) {

@@ -164,7 +164,27 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `weightKg` | ja | Zielgewicht (Bedeutung nach `load` der Übung) |
 | `restSec` | nein | Abweichende Satzpause für diese Übung |
 | `note` | nein | Hinweis, der beim Training über der Übung steht |
+| `warmup` | nein | `true` = vor dieser Übung 2 Aufwärmsätze (siehe unten). Nur bei der ersten Übung je großer Muskelgruppe |
+| `alternatives` | nein | Ersatzübungen, falls das Gerät belegt ist (siehe unten) |
 | `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan die Zielwerte dieser Übung geändert hat (`weightKg`, `repsMin`, `repsMax`, bei Ausdauer `minutes`, `inclinePct`, `speedKmh`). Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
+
+**Aufwärmsätze** (`"warmup": true`, ab App-Version 1.5): Die App rechnet vor dem ersten Arbeitssatz zwei Aufwärmsätze aus, **50 % × 8** und **75 % × 6** des Arbeitsgewichts, gerundet auf den Gewichtssprung der Übung. Danach startet eine Pause von 60 Sekunden. Ben kann Aufwärmsätze weglassen. Sie werden getrennt gespeichert (`warmupSets`) und zählen nicht in Verlauf, Volumen und Steigerungsvorschlag. Allgemeines Aufwärmen auf Laufband oder Rad steht nicht im Plan.
+
+**Ersatzübungen** (`alternatives`, ab App-Version 1.5): eine Liste von Übungen, die Ben im Training per „Gerät belegt? Ersatzübung“ statt der Planübung wählen kann, solange er noch keinen Satz abgehakt hat. Jede Ersatzübung steht wie jede andere Übung im Katalog (`exercises`, mit eigener `id` und eigenem `load`) und hat ihren eigenen Verlauf.
+
+```json
+{ "exerciseId": "bankdruecken-geraet", "sets": 2, "repsMin": 8, "repsMax": 12, "weightKg": 35, "warmup": true,
+  "alternatives": [ { "exerciseId": "kh-bankdruecken-flach", "weightKg": 12.5 } ] }
+```
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `exerciseId` | ja | Verweis auf den Übungskatalog |
+| `weightKg` | ja bei Kraftübungen | Startgewicht der Ersatzübung (Bedeutung nach ihrem `load`, Kurzhanteln also je Hand) |
+| `sets`, `repsMin`, `repsMax` | nein | Nur angeben, wenn sie von der Planübung abweichen; sonst übernimmt die App die Werte der Planübung |
+| `minutes`, `inclinePct`, `speedKmh` | nein | Bei Ausdauer-Ersatz (z. B. Laufband → Crosstrainer). Ohne `minutes` gilt die Dauer der Planübung |
+
+Gibt es seit dem Planstart schon ein Training der Ersatzübung, füllt die App deren letzte Werte vor, sonst das Startgewicht.
 
 ---
 
@@ -253,6 +273,8 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `target` | nein | Kopie der Planvorgabe an diesem Tag: `sets`, `repsMin`, `repsMax`, `weightKg`, bei Ausdauer `minutes`, `inclinePct`, `speedKmh`. `null`, wenn die Übung spontan dazukam oder aus Gainsfire stammt |
 | `sets` | ja | Gemachte Sätze. Leer, wenn die Übung übersprungen wurde |
 | `skipped` | nein | `true`, wenn die Übung bewusst ausgelassen wurde |
+| `replaces` | nein | Bei einer Ersatzübung: `exerciseId` der Planübung, die sie ersetzt hat (Gerät war belegt) |
+| `warmupSets` | nein | Gemachte Aufwärmsätze (`weightKg`, `reps`, `at`). **Nicht** in Volumen, Bestwerte oder Steigerungen einrechnen |
 | `note` | nein | Notiz zur Übung, auch Beschwerden (in der App beschriftet mit „Notiz / Beschwerden“, z. B. „zieht im Ellbogen“) |
 
 **Satz** (`sets[]`)
@@ -321,7 +343,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 1. Nimm die Übungs-IDs aus dem letzten App-Export. Nur wirklich neue Übungen bekommen neue IDs.
 2. Neue Plan-`id` vergeben, `startDate` setzen, `progression` und `defaultRestSec` festlegen.
-3. In `exercises` **alle** Übungen aufführen, die der Plan verwendet, mit korrektem `load` (Kurzhanteln: `perHand`). Ausdauer-Übungen mit `"kind": "cardio"` nach Abschnitt 4a.
+3. In `exercises` **alle** Übungen aufführen, die der Plan verwendet, mit korrektem `load` (Kurzhanteln: `perHand`), **auch alle Ersatzübungen** aus `alternatives`. Ausdauer-Übungen mit `"kind": "cardio"` nach Abschnitt 4a.
 4. Ausgabe als ein einziger `json`-Codeblock nach Abschnitt 2, mit `"source": "fitnesscoach"`, ohne `sessions`.
 5. Kurz unter dem Codeblock erklären, was sich gegenüber dem alten Plan geändert hat.
 6. **Vorgaben gehören in die Zahlenfelder, nicht in `note`.** Die App liest `note` nur als Anzeigetext. Eine Notiz wie „Woche 1–2 nur 2 Sätze“ bei `"sets": 3` führt dazu, dass die App 3 Sätze als Ziel zeigt.
@@ -345,6 +367,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
 - Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
 - echte Pausen aus den `at`-Zeitpunkten
+- Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)
 
 ### 8.4 Gainsfire-PDF umwandeln

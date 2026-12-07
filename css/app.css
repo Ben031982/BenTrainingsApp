@@ -29,6 +29,8 @@ button:disabled { opacity: .4; cursor: default; }
 .appbar { display: flex; align-items: center; justify-content: center; gap: 8px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 17px; font-weight: 600; }
 .appbar .logo { width: 22px; height: 32px; flex: none; }
 .appbar b { color: var(--acc); font-weight: 600; }
+.set.warm .n { color: var(--acc); }
+.swap { text-align: left; }
 .setup { display: flex; align-items: center; gap: 10px; text-align: left; }
 .setup .field { flex: 1; }
 button.setup { display: block; padding: 6px 0; }
