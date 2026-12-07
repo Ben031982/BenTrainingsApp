@@ -3,3 +3,6 @@ plaene/
 
 # Local tool settings
 .claude/
+
+# Generated contact sheet for checking the drawings
+grafiken/kontaktbogen.html

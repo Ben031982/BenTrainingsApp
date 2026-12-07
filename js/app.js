@@ -10,7 +10,7 @@ const S = {
   view: 'plans', sub: null,
   histTab: 'ex', open: {}, exportRange: '4w',
   pasteText: '', importDraft: null, showLog: false, persisted: null,
-  modal: null, toast: null,
+  modal: null, toast: null, pic: null,
   planEdit: null,        // { planId, dayId, day (draft copy), open }
   updateReady: false,    // a new version took over in the background; reload to use it
 };
@@ -378,13 +378,15 @@ function renderTraining() {
     <button class="linklike acc strong" data-act="end">Beenden</button></header>`;
   h += `<div class="prog">${a.exercises.map((e, i) => `<button aria-label="${esc(e.name)}" data-act="jump" data-i="${i}" class="${i === a.cur ? 'a' : exDone(e) ? 'd' : e.skipped ? 's' : ''}"></button>`).join('')}</div>`;
   h += `<div class="extitle"><div class="ah"><h2>${esc(x.name)}</h2><span class="m">${a.cur + 1} / ${n}</span></div>
+    <div class="exhead"><div class="exinfo">
     <div class="m">Ziel ${esc(targetText(x.target, x.exerciseId))}</div>
     ${x.planNote ? `<div class="pnote">${esc(x.planNote)}</div>` : ''}
     ${swapLine(x, anyDone)}
     ${setupLine(x)}
+    ${picSearch(x.exerciseId, x.name)}
     <div class="small last">${last
       ? `<span class="m">Letztes Mal ${fmtDay(last.session.startedAt)}${last.session.source === 'gainsfire' ? ' (Gainsfire)' : ''}:</span> ${esc(setsText(last.entry.sets))}`
-      : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>`;
+      : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>${picThumb(x.exerciseId, x.name)}</div></div>`;
   if (x.hint && !x.hintTaken && done === 0 && !x.skipped) {
     h += `<div class="hint"><span class="small"><b>Ziel erreicht:</b> letztes Mal alle Sätze mit ${x.hint.repsMax} Wdh.<br>Heute ${kg(x.hint.toKg)} kg?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
   } else if (x.hintTaken) {
@@ -456,6 +458,30 @@ function setupLine(x) {
   return v
     ? `<button class="setup small" data-act="setup"><span class="m">Einstellung:</span> ${esc(v)} <span class="m">· ändern</span></button>`
     : '<button class="linklike small" data-act="setup">+ Geräte-Einstellung</button>';
+}
+
+// ---------- exercise pictures ----------
+
+const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+/** Small picture of the exercise; tap opens it large. Nothing when the exercise has none. */
+function picThumb(id, name) {
+  const img = S.exercises[id]?.image;
+  return img ? `<button class="thumb" data-act="pic" data-id="${esc(id)}" aria-label="Bild zu ${esc(name)} vergrößern"><img src="${svgUrl(img)}" alt=""></button>` : '';
+}
+/** Without a picture: an image search for the exercise name (opens in the browser). */
+function picSearch(id, name) {
+  if (S.exercises[id]?.image) return '';
+  const q = encodeURIComponent(`${name} Übung Fitnessstudio`);
+  return `<a class="linklike small" href="https://www.google.com/search?tbm=isch&q=${q}" target="_blank" rel="noopener noreferrer">Bild suchen</a>`;
+}
+function renderPic() {
+  const e = S.pic && S.exercises[S.pic];
+  if (!e?.image) return '';
+  return `<div class="mdim" data-act="picclose"></div><div class="modal picview" role="dialog" aria-modal="true" aria-label="${esc(e.name)}">
+    <img src="${svgUrl(e.image)}" alt="Zeichnung: ${esc(e.name)}">
+    <h3>${esc(e.name)}</h3>${e.note ? `<p>${esc(e.note)}</p>` : ''}
+    <p class="m small">${e.kind === 'cardio' ? 'Orange: so sieht die Übung aus.' : 'Grau: Start · Orange: Ende der Bewegung'}</p>
+    <button class="btn" data-act="picclose">Schließen</button></div>`;
 }
 
 function nextSetText() {
@@ -645,7 +671,7 @@ function renderExercise() {
     }
   }
   let h = `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header class="ah"><h1 class="h1s">${esc(e.name)}</h1><span class="m small">${perHand(e.id) ? 'kg je Hand' : ''}</span></header>
+    <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1><span class="m small">${perHand(e.id) ? 'kg je Hand' : ''}</span>${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     <div class="card chart"><svg data-chart="${esc(JSON.stringify(pts))}" role="img" aria-label="Höchstes Gewicht je Training"></svg></div>
     <div class="stats">${best ? `<div class="card"><span class="lbl">Bestwert</span><b>${kg(best.s.weightKg)} × ${best.s.reps}</b><span class="m small">${fmtShort(best.x.session.startedAt)}${best.x.session.source === 'gainsfire' ? ', Gainsfire' : ''}</span></div>` : ''}${since}</div>
     <div class="card list">${hist.map((x) => {
@@ -662,7 +688,7 @@ function renderCardioExercise(e, hist) {
   const cardio = hist.filter((x) => x.entry.sets.some(M.isCardio));
   const total = cardio.reduce((a, x) => a + x.entry.sets.reduce((b, s) => b + (s.minutes || 0), 0), 0);
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header class="ah"><h1 class="h1s">${esc(e.name)}</h1></header>
+    <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     <div class="stats"><div class="card"><span class="lbl">Insgesamt</span><b>${kg(total)} min</b><span class="m small">${plural(cardio.length, 'Training', 'Trainings')}</span></div></div>
     <div class="card list">${hist.map((x) => `<div class="li"><span><b>${fmtDay(x.session.startedAt)}</b> <span class="m small">${esc(x.session.dayName)}</span>
         ${x.entry.note ? `<br><span class="m small">${esc(x.entry.note)}</span>` : ''}</span>
@@ -735,7 +761,8 @@ function renderImportPreview() {
       ${p.note ? `<br><span class="m small">${esc(p.note)}</span>` : ''}</div>`;
   }).join('');
   const lines = [];
-  if (pv.exAdded.length || pv.exUpdated.length) lines.push(`Übungen: ${pv.exAdded.length} neu, ${pv.exUpdated.length} schon bekannt`);
+  if (d.data.source === 'grafikkatalog') lines.push(`Übungsbilder: ${pv.images}${pv.exAdded.length ? ` · ${plural(pv.exAdded.length, 'Übung', 'Übungen')} neu im Katalog` : ''}. Deine Einstellungen und Notizen bleiben.`);
+  else if (pv.exAdded.length || pv.exUpdated.length) lines.push(`Übungen: ${pv.exAdded.length} neu, ${pv.exUpdated.length} schon bekannt${pv.images ? ` · ${plural(pv.images, 'Bild', 'Bilder')}` : ''}`);
   if (pv.seAdded.length || pv.seDupes) lines.push(`Trainings: ${pv.seAdded.length} neu${pv.seDupes ? `, ${pv.seDupes} schon vorhanden (werden übersprungen)` : ''}`);
   if (pv.targetChanges) lines.push(`${plural(pv.targetChanges, 'Übung', 'Übungen')} mit neuen Zielwerten, gelten ab dem nächsten Training`);
   if (pv.withHistory) lines.push(`${plural(pv.withHistory, 'Übung', 'Übungen')} mit vorhandenem Verlauf verknüpft`);
@@ -757,6 +784,7 @@ function renderData() {
       <div class="row3"><button class="btn" data-act="clip">Einfügen</button><label class="btn">Datei …<input type="file" accept=".json,application/json,text/plain" data-change="file" hidden></label><button class="btn p" data-act="verify">Prüfen</button></div>
     </section>
     ${renderImportPreview()}
+    ${renderPicsCard()}
     <section class="card stackc"><b>Export für Fitnesscoach</b>
       <div class="seg"><button class="${S.exportRange === '4w' ? 'on' : ''}" data-act="range" data-r="4w">4 Wochen</button><button class="${S.exportRange === '3m' ? 'on' : ''}" data-act="range" data-r="3m">3 Monate</button><button class="${S.exportRange === 'all' ? 'on' : ''}" data-act="range" data-r="all">Alles</button></div>
       <span class="m small">${inRange.length ? `${plural(inRange.length, 'Training', 'Trainings')} · ${fmtShort(inRange[0].startedAt)}–${fmtShort(inRange[inRange.length - 1].startedAt)}` : 'Keine Trainings im Zeitraum'}</span>
@@ -767,6 +795,16 @@ function renderData() {
       Zum Wiederherstellen die Sicherung oben einfügen oder als Datei wählen.</span>
       <div class="row2"><button class="btn" data-act="backup">Sichern …</button><button class="btn" data-act="copybackup">Kopieren</button></div>
     </section>`;
+}
+
+const PICS_URL = 'grafiken/uebungsbilder.json';
+function renderPicsCard() {
+  const ids = new Set();
+  for (const p of Object.values(S.plans)) if (p.status !== 'archived') for (const d of p.days) for (const x of d.exercises) { ids.add(x.exerciseId); for (const a of x.alternatives || []) ids.add(a.exerciseId); }
+  const withPic = [...ids].filter((id) => S.exercises[id]?.image).length;
+  return `<section class="card stackc"><b>Übungsbilder</b>
+    <span class="m small">Zeichnungen zu deinen Übungen. ${ids.size ? `${withPic} von ${ids.size} Übungen im Plan haben ein Bild.` : ''} Neue Bilder kommen dazu, wenn sich dein Plan ändert.</span>
+    <button class="btn" data-act="loadpics">Bilder laden</button></section>`;
 }
 
 async function prepareImport(obj, name) {
@@ -846,7 +884,7 @@ function render() {
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
   const tabs = S.view === 'training' || S.view === 'planedit' ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
-  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderModal()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
 }
 
@@ -1040,6 +1078,8 @@ const ACT = {
     log('info', 'Training geteilt', { id, result: r });
   },
   histtab({ t }) { S.histTab = t; render(); },
+  pic({ id }) { S.pic = id; render(); },
+  picclose() { S.pic = null; render(); },
   exdetail({ id }) { S.view = 'exercise'; S.sub = id; render(); window.scrollTo(0, 0); },
   sessdetail({ id }) { S.view = 'session'; S.sub = id; render(); window.scrollTo(0, 0); },
   delsession({ id }) {
@@ -1072,6 +1112,18 @@ const ACT = {
     prepareImport(p.value, '');
   },
   cancelimport() { S.importDraft = null; render(); },
+  /** Pictures live next to the app (grafiken/uebungsbilder.json): new drawings need no new app version. */
+  async loadpics() {
+    try {
+      const r = await fetch(PICS_URL, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      await prepareImport(await r.json(), 'Übungsbilder');
+      window.scrollTo(0, 0);
+    } catch (e) {
+      log('warn', 'Übungsbilder nicht geladen', { msg: String(e) });
+      toast('Bilder gerade nicht erreichbar – später mit Internet nochmal');
+    }
+  },
   async doimport() {
     const d = S.importDraft;
     const recs = M.applyImport(S, d.data, { archiveOthers: d.archive });
@@ -1083,6 +1135,7 @@ const ACT = {
     const parts = [];
     if (d.data.plans.length) parts.push(plural(d.data.plans.length, 'Planpaket', 'Planpakete'));
     if (recs.sessions.length) parts.push(plural(recs.sessions.length, 'Training', 'Trainings'));
+    if (d.data.source === 'grafikkatalog') parts.push(plural(d.preview.images, 'Übungsbild', 'Übungsbilder'));
     if (d.data.plans.length) S.view = 'plans';
     render();
     toast(`Importiert: ${parts.join(', ') || 'Übungen'}`);

@@ -113,6 +113,9 @@ const isStr = (v) => typeof v === 'string' && v.trim() !== '';
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isInt = (v) => Number.isInteger(v);
 const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+/** Exercise picture: inline SVG, small, no scripts or event handlers (it is shown through <img>, which runs none anyway). */
+export const IMAGE_MAX = 20000;
+const isImage = (v) => typeof v === 'string' && /^<svg[\s>]/.test(v.trim()) && v.length <= IMAGE_MAX && !/<script|\son[a-z]+\s*=|javascript:|<foreignObject/i.test(v);
 const isTs = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:\d{2}|Z)$/.test(v) && !Number.isNaN(Date.parse(v));
 
 /**
@@ -150,6 +153,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (e?.stepKg != null && !(isNum(e.stepKg) && e.stepKg > 0)) err(`${w}: „stepKg“ muss eine Zahl > 0 sein.`);
     if (e?.aliases != null && !Array.isArray(e.aliases)) err(`${w}: „aliases“ muss eine Liste sein.`);
     if (e?.setup != null && typeof e.setup !== 'string') err(`${w}: „setup“ muss Text sein.`);
+    if (e?.image != null && !isImage(e.image)) err(`${w}: „image“ muss eine SVG-Zeichnung sein (beginnt mit <svg, höchstens 20 KB, ohne Skripte).`);
     if (isId(e?.id)) { ids.add(e.id); seenEx.add(e.id); if (e.kind === 'cardio') cardioIds.add(e.id); }
   });
   const ref = (id, w) => { if (!ids.has(id)) err(`${w}: Übung „${id}“ fehlt im Katalog („exercises“).`); };
@@ -268,14 +272,19 @@ export function planImport(state, data) {
   for (const s of [...Object.values(state.sessions), ...seAdded]) for (const x of s.exercises) if (x.sets?.length) hasHist.add(x.exerciseId);
   for (const p of data.plans) for (const d of p.days) for (const x of d.exercises) if (hasHist.has(x.exerciseId)) withHistory.add(x.exerciseId);
   const targetChanges = plReplaced.reduce((n, p) => n + countTargetChanges(state.plans[p.id], p), 0);
-  return { exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges };
+  const images = data.exercises.filter((e) => e.image).length;
+  return { exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges, images };
 }
 
 /** Applies an import to the in-memory state. Returns the records to persist. */
 export function applyImport(state, data, { archiveOthers = false } = {}) {
   const out = { exercises: [], plans: [], sessions: [] };
   for (const e of data.exercises) {
-    const rec = { ...(state.exercises[e.id] || {}), ...e, aliases: e.aliases || [] };
+    const old = state.exercises[e.id];
+    // the graphics catalog only brings pictures: known exercises keep their name, load, settings and note
+    const rec = data.source === 'grafikkatalog' && old
+      ? { ...old, ...(e.image ? { image: e.image } : {}), note: old.note || e.note || '' }
+      : { ...(old || {}), ...e, aliases: e.aliases || [] };
     state.exercises[e.id] = rec;
     out.exercises.push(rec);
   }
@@ -562,7 +571,9 @@ export function buildExport(state, opts = {}) {
   const usedEx = new Set();
   for (const s of sessions) for (const x of s.exercises) usedEx.add(x.exerciseId);
   for (const p of plans) for (const d of p.days) for (const x of d.exercises) usedEx.add(x.exerciseId);
-  const exercises = Object.values(state.exercises).filter((e) => opts.full || usedEx.has(e.id));
+  // pictures stay in the app: only a backup carries them, the coach's export would just get longer
+  const exercises = Object.values(state.exercises).filter((e) => opts.full || usedEx.has(e.id))
+    .map((e) => (opts.full || !e.image ? e : (({ image, ...rest }) => rest)(e)));
   const file = {
     format: FORMAT,
     version: VERSION,

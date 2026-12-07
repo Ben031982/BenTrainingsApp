@@ -129,6 +129,14 @@ h2 { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; }
 .prog button.s::before { background: #5a5f67; }
 .prog button.a::before { background: var(--acc); }
 .extitle { display: grid; gap: 3px; }
+.exhead { display: flex; gap: 12px; align-items: flex-start; }
+.exinfo { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.exinfo > .linklike { justify-self: start; }
+.thumb { flex: none; width: 108px; padding: 0; border: 0; background: none; border-radius: 10px; overflow: hidden; cursor: zoom-in; }
+.thumb img, .picview img { display: block; width: 100%; height: auto; }
+.picview img { border-radius: 12px; }
+.ah:has(.thumb) { align-items: flex-start; }
+.hgrid { display: grid; gap: 2px; justify-items: start; }
 .last { margin-top: 2px; }
 .hint { background: color-mix(in srgb, var(--acc) 16%, var(--card)); border: 1px solid color-mix(in srgb, var(--acc) 45%, transparent); border-radius: 14px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .sets { display: grid; gap: 8px; }

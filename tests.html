@@ -262,6 +262,35 @@ try {
   yes('Export mit Ersatz und Aufwärmen ist gültig', M.validateFile(expA).ok, M.validateFile(expA).errors.join(' | '));
   eq('Steigerungshinweis ignoriert Aufwärmen', M.progressionHint({ sets: 2, repsMin: 8, repsMax: 12, weightKg: 12.5 }, sa.plans[plan.id], M.exerciseHistory(M.sortedSessions(sa), 'kh-bankdruecken-flach')), { fromKg: 12.5, toKg: 15, reps: 8, repsMax: 12 });
 
+  // exercise pictures (graphics catalog)
+  const gk = await load('grafiken/uebungsbilder.json');
+  const vg = M.validateFile(gk);
+  yes('Grafikkatalog gültig', vg.ok, vg.errors.join(' | '));
+  yes('Alle Planübungen haben ein Bild', w12.exercises.every((e) => gk.exercises.some((g) => g.id === e.id && g.image)));
+  const badImg = (image) => M.validateFile({ format: 'trainingsapp', version: 1, exercises: [{ id: 'x', name: 'X', load: 'total', image }] }).ok;
+  yes('Bild ohne <svg abgelehnt', !badImg('<img src=x>'));
+  yes('Bild mit Skript abgelehnt', !badImg('<svg><script>alert(1)<\/script></svg>'));
+  yes('Bild mit onload abgelehnt', !badImg('<svg onload="alert(1)"></svg>'));
+  yes('Zu großes Bild abgelehnt', !badImg(`<svg>${' '.repeat(M.IMAGE_MAX)}</svg>`));
+  yes('Einfaches SVG angenommen', badImg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" opacity="0.5"/></svg>'));
+  const sg = fresh();
+  M.applyImport(sg, M.validateFile(w12).data);
+  sg.exercises['beinpresse'].setup = 'Sitz 4';
+  sg.exercises['latzug'].note = 'Eigene Notiz';
+  const pvg = M.planImport(sg, vg.data);
+  eq('Vorschau zählt Bilder', pvg.images, gk.exercises.length);
+  M.applyImport(sg, vg.data);
+  yes('Katalog setzt Bild', sg.exercises['beinpresse'].image?.startsWith('<svg'));
+  eq('Katalog behält Einstellung', sg.exercises['beinpresse'].setup, 'Sitz 4');
+  eq('Katalog behält eigene Notiz', sg.exercises['latzug'].note, 'Eigene Notiz');
+  eq('Katalog füllt leere Notiz', sg.exercises['beinstrecken'].note, gk.exercises.find((e) => e.id === 'beinstrecken').note);
+  eq('Katalog ändert Namen nicht', sg.exercises['bankdruecken-geraet'].name, w12.exercises.find((e) => e.id === 'bankdruecken-geraet').name);
+  M.applyImport(sg, M.validateFile(w12).data);
+  yes('Plan-Import ohne Bild behält Bild', sg.exercises['beinpresse'].image?.startsWith('<svg'));
+  yes('Export für Coach ohne Bilder', M.buildExport(sg).exercises.every((e) => !('image' in e)));
+  yes('Sicherung mit Bildern', M.buildExport(sg, { full: true }).exercises.some((e) => e.image));
+  yes('Export lässt Bild im Speicher', sg.exercises['beinpresse'].image?.startsWith('<svg'));
+
   yes('localISO hat Zeitzone', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(M.localISO()));
   eq('Session-ID ohne Kollision', M.newSessionId({ sessions: { 's-2026-12-06-1800': {} } }, new Date(2026, 11, 6, 18, 0)), 's-2026-12-06-1800-2');
 } catch (e) {

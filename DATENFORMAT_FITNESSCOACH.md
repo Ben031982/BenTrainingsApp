@@ -92,6 +92,23 @@ Jede Übung steht genau einmal im Katalog. Pläne und Trainings verweisen nur ü
 | `aliases` | nein | Andere Namen derselben Übung, z. B. aus Gainsfire. Nur für die Zuordnung beim Import |
 | `setup` | nein | Setzt **nur Ben in der App**: seine Geräte-Einstellung als Freitext, z. B. „Sitz 4, Rückenpolster 2“. Steht bei jedem Training über der Übung. Der Fitnesscoach übernimmt das Feld aus dem letzten Export unverändert oder lässt es weg (dann bleibt der Wert in der App erhalten) |
 | `note` | nein | Dauerhafter Hinweis zur Übung, z. B. Technik. Steht im Training über der Übung, wenn die Übung im Plan keine eigene `note` hat |
+| `image` | nein | **Nicht vom Fitnesscoach.** Zeichnung der Übung als SVG-Text, gepflegt von Claude Code im Grafikkatalog (Abschnitt 3a). Lass das Feld weg; die App behält das vorhandene Bild |
+
+### 3a. Übungsbilder
+
+Zu jeder Übung kann die App eine Zeichnung zeigen: eine Strichfigur mit Startstellung (grau) und Endstellung (orange). Tippen vergrößert sie, darunter steht der Technik-Satz (`note`). Die Zeichnungen erstellt **Claude Code**, nicht der Fitnesscoach, damit alle gleich aussehen. Sie liegen im Grafikkatalog `grafiken/uebungsbilder.json` neben der App; Ben holt sie in der App unter „Daten“ → „Bilder laden“.
+
+**Neue Übung im Plan:** Schreib unter den Codeblock je neuer Übung (auch neue Ersatzübungen) eine kurze Bildbeschreibung. Ben gibt sie an Claude Code weiter, der die Zeichnung ergänzt. Bis dahin zeigt die App „Bild suchen“.
+
+```
+Bild: kh-bankdruecken-flach (Kurzhantel-Bankdrücken flach)
+Start: liegt auf der Flachbank, Hanteln seitlich auf Brusthöhe
+Ende: Arme über der Brust gestreckt
+Technik: Schulterblätter zusammen, Ellbogen etwa 45° zum Körper
+Gerät: Flachbank, Kurzhanteln
+```
+
+Bei ungewöhnlichen Geräten das Modell nennen (z. B. „Hammer-Strength-Sitzmaschine, Rolle hinter dem oberen Rücken“).
 
 **`load`** – was die eingetragene Zahl bedeutet:
 
@@ -330,7 +347,9 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 ## 7. Import-Regeln der App
 
-- **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`.
+- **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`. Fehlen `setup` oder `image`, bleiben die Werte in der App erhalten.
+- **Grafikkatalog** (`"source": "grafikkatalog"`): setzt bei vorhandenen Übungen nur das Bild und füllt eine leere `note`. Name, Gewichtsart, Einstellung und eigene Notizen bleiben. Fehlende Übungen legt er komplett an.
+- **Bilder im Export:** Der Export für den Fitnesscoach enthält keine `image`-Felder, nur die Sicherung.
 - **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete ins Archiv sollen. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
 - Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
@@ -345,7 +364,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 2. Neue Plan-`id` vergeben, `startDate` setzen, `progression` und `defaultRestSec` festlegen.
 3. In `exercises` **alle** Übungen aufführen, die der Plan verwendet, mit korrektem `load` (Kurzhanteln: `perHand`), **auch alle Ersatzübungen** aus `alternatives`. Ausdauer-Übungen mit `"kind": "cardio"` nach Abschnitt 4a.
 4. Ausgabe als ein einziger `json`-Codeblock nach Abschnitt 2, mit `"source": "fitnesscoach"`, ohne `sessions`.
-5. Kurz unter dem Codeblock erklären, was sich gegenüber dem alten Plan geändert hat.
+5. Kurz unter dem Codeblock erklären, was sich gegenüber dem alten Plan geändert hat. Für jede neue Übung die Bildbeschreibung nach Abschnitt 3a anhängen.
 6. **Vorgaben gehören in die Zahlenfelder, nicht in `note`.** Die App liest `note` nur als Anzeigetext. Eine Notiz wie „Woche 1–2 nur 2 Sätze“ bei `"sets": 3` führt dazu, dass die App 3 Sätze als Ziel zeigt.
 7. **Wochenphasen als eigene Planpakete.** Ändern sich Vorgaben nach einigen Wochen (z. B. erst 2 Sätze, ab Woche 3 dann 3 Sätze), bekommt **jede Phase ein eigenes Planpaket** mit eigener `id`, eigenem `name` und passendem `startDate`, z. B. `plan-2026-12-wiedereinstieg-w1` („Wiedereinstieg Woche 1–2“, `"sets": 2`) und später `plan-2026-12-wiedereinstieg-w3` („Wiedereinstieg ab Woche 3“, `"sets": 3`).
    - Gib **nur das Paket der aktuellen Phase** aus. Sonst erscheinen beide Phasen gleichzeitig in Bens Planübersicht.
