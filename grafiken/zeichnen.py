@@ -414,6 +414,28 @@ D['crosstrainer'] = picture(
      'extras': [lambda c, o: rect(120, 147, 22, 5, c, 2), lambda c, o: rect(174, 140, 22, 5, c, 2)]},
     None)
 
+# Rudergerät Concept2: from the catch (knees up, arms long) to the finish (legs long, slight lean back, handle at the lower ribs)
+RW_FOOT = (192, 140)
+
+
+def row(hip, sh, hd, arm, handle):
+    kn = joint(hip, RW_FOOT, 32, 31, -1)
+    return {'head': hd, 'lines': [[hip, sh], [hip, kn, RW_FOOT], arm],
+            'extras': [lambda c, o: rect(hip[0] - 13, 133, 26, 6, c, 2, o), lambda c, o: line([handle, (226, 113)], c, 1.5, o),
+                       lambda c, o: handle_bar(handle, c, o)]}
+
+
+def handle_bar(c, color, opacity=1):
+    return circle(c, 4, color, opacity)
+
+
+D['rudern-concept2'] = picture(
+    [gear_line([(48, 142), (232, 142)], 7), gear_line([(56, 142), (56, 166)], 5), gear_line([(226, 142), (232, 166)], 5),
+     circle((240, 114), 20, GEAR), gear_line([(182, 148), (198, 130)], 6)],
+    row((166, 128), (188, 81), (195.6, 64.6), [(188, 84), (205, 95), (220, 104)], (224, 104)),
+    row((131, 128), (113, 79), (107, 63), [(113, 82), (104, 104), (126, 100)], (130, 100)),
+    ((196, 50), (110, 50)), -16)
+
 NAMES = {
     'bankdruecken-geraet': ('Bankdrücken Gerät', 'total'),
     'beinpresse': ('Beinpresse', 'total'),
@@ -447,6 +469,7 @@ NAMES = {
     'scott-curls-kh-einarmig': ('Scott Curls KH einarmig', 'perHand'),
     'kabel-crunch-kniend': ('Kabel-Crunch kniend', 'total'),
     'crosstrainer': ('Crosstrainer', 'cardio'),
+    'rudern-concept2': ('Rudergerät Concept2', 'cardio'),
 }
 
 # technique sentence per exercise, from the Fitnesscoach (7.12.2026); used as note where none exists
@@ -483,6 +506,7 @@ TIPS = {
     'scott-curls-kh-einarmig': 'Unten nicht ganz durchstrecken, kein Schwung.',
     'kabel-crunch-kniend': 'Aus dem Bauch einrollen, Hüfte bleibt ruhig, nicht mit den Armen ziehen.',
     'crosstrainer': 'Aufrecht bleiben, nicht nach vorn auf die Griffe lehnen.',
+    'rudern-concept2': 'Reihenfolge Beine – Oberkörper – Arme, zurück umgekehrt.',
 }
 
 
