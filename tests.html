@@ -408,6 +408,69 @@ try {
   yes('Export mit Ersatz und Aufwärmen ist gültig', M.validateFile(expA).ok, M.validateFile(expA).errors.join(' | '));
   eq('Steigerungshinweis ignoriert Aufwärmen', M.progressionHint({ sets: 2, repsMin: 8, repsMax: 12, weightKg: 12.5 }, sa.plans[plan.id], M.exerciseHistory(M.sortedSessions(sa), 'kh-bankdruecken-flach')), { fromKg: 12.5, toKg: 15, reps: 8, repsMax: 12 });
 
+  // v2.1: next open exercise, raise offer, unfinished exercises, editing a past training
+  {
+  const lst = (s) => [...s].map((c) => ({ open: c === 'o' || c === 'c', cardio: c === 'c' || c === 'C' }));
+  eq('Weiter: nächste offene Übung', M.nextOpen(lst('xooo'), 1), 2);
+  eq('Weiter überspringt erledigte', M.nextOpen(lst('oxxo'), 0), 3);
+  eq('Weiter springt zu ausgelassenen zurück', M.nextOpen(lst('xooxx'), 4), 1);
+  eq('Weiter: Laufband erst nach offenen Übungen', M.nextOpen(lst('xoxc'), 2), 1);
+  eq('Weiter: Laufband, wenn sonst alles fertig ist', M.nextOpen(lst('xxxc'), 2), 3);
+  eq('Weiter vom Laufband zu offenen Übungen', M.nextOpen(lst('xoxc'), 3), 1);
+  eq('Weiter: Ausdauer am Anfang bleibt in der Reihenfolge', M.nextOpen(lst('xcoo'), 0), 1);
+  eq('Weiter: nichts mehr offen', M.nextOpen(lst('xxo'), 2), -1);
+
+  const rr = (effort, w2 = 100, extra = {}) => [{ weightKg: 50, reps: 8, warm: true, done: true, effort: 'easy' }, { weightKg: 100, reps: 10, done: true, effort }, { weightKg: w2, reps: 10, done: false, ...extra }];
+  eq('Locker bietet mehr Gewicht an', M.raiseOffer(rr('easy'), 2, 5), { fromKg: 100, toKg: 105 });
+  eq('Passt bietet nichts an', M.raiseOffer(rr('ok'), 2, 5), null);
+  eq('Schon erhöht: kein Angebot', M.raiseOffer(rr('easy', 105), 2, 5), null);
+  eq('Erster Satz: kein Angebot', M.raiseOffer(rr('easy').slice(0, 1).concat([{ weightKg: 100, reps: 10, done: false }]), 1, 5), null);
+  eq('Erledigter Satz: kein Angebot', M.raiseOffer(rr('easy', 100, { done: true }), 2, 5), null);
+  eq('Kein Satz gewählt: kein Angebot', M.raiseOffer(rr('easy'), -1, 5), null);
+  eq('Ausdauer: kein Angebot', M.raiseOffer([{ minutes: 10, done: true, effort: 'easy' }, { minutes: 10, done: false }], 1, 5), null);
+
+  const t2 = { sets: 2, repsMin: 8, repsMax: 12, weightKg: 100 };
+  const tread = { minutes: 10, inclinePct: 9, speedKmh: 5 };
+  const ue = M.finishSession({ id: 's-2026-12-11-1407', planId: plan.id, dayId: 'A', dayName: 'Plan A', startedAt: '2026-12-11T14:07:00+01:00', note: '', exercises: [
+    { exerciseId: 'beinpresse', name: 'Beinpresse', target: t2, rows: [{ weightKg: 100, reps: 10, done: true, at: '2026-12-11T14:10:00+01:00' }, { weightKg: 100, reps: 10, done: false }], note: '' },
+    { exerciseId: 'laufband-steigung', name: 'Laufband', target: tread, rows: [{ ...tread, done: false }], note: '' },
+  ] }, '2026-12-11T14:50:00+01:00');
+  eq('Offene Übung gilt als nicht gemacht', ue.exercises.map((x) => [x.exerciseId, x.sets.length, !!x.skipped]), [['beinpresse', 1, false], ['laufband-steigung', 0, true]]);
+
+  const se = fresh();
+  M.applyImport(se, M.validateFile(w12).data);
+  se.exercises['laufband-steigung'] = { id: 'laufband-steigung', name: 'Laufband', kind: 'cardio', aliases: [] };
+  const sePlan = Object.values(se.plans)[0];
+  const seDay = sePlan.days[0];
+  const shared = { ...ue, planId: sePlan.id, dayId: seDay.id, sharedAt: '2026-12-11T14:51:00+01:00' };
+  se.sessions[shared.id] = shared;
+  const add = M.addableExercises(se, shared);
+  yes('Ergänzen: fehlende Planübungen vorn', add.plan.length > 0 && add.plan.every((x) => seDay.exercises.some((q) => q.exerciseId === x.exerciseId)));
+  yes('Ergänzen: vorhandene fehlen in der Liste', ![...add.plan, ...add.subs, ...add.other].some((x) => ['beinpresse', 'laufband-steigung'].includes(x.exerciseId)));
+  eq('Ergänzen: jede Übung genau einmal', new Set([...add.plan, ...add.subs, ...add.other].map((x) => x.exerciseId)).size, Object.keys(se.exercises).length - 2);
+  const firstMissing = add.plan[0].exerciseId;
+  const addR = M.addableExercises(se, { ...shared, exercises: [...shared.exercises, { exerciseId: 'ersatz-x', replaces: firstMissing, sets: [] }] });
+  yes('Ergänzen: ersetzte Planübung fehlt nicht', !addR.plan.some((x) => x.exerciseId === firstMissing) && addR.other.some((x) => x.exerciseId === firstMissing));
+  eq('Nachtragen füllt Laufband mit Planwerten', M.setsToAdd(se, shared, shared.exercises[1]), [tread]);
+  eq('Nachtragen füllt alle Zielsätze', M.setsToAdd(se, shared, { exerciseId: 'beinpresse', target: t2 }).length, 2);
+  eq('Nachtragen ohne Ziel und Verlauf', M.setsToAdd(se, shared, { exerciseId: 'latzug', target: null }), [{ weightKg: 0, reps: 10 }]);
+  const dr = JSON.parse(JSON.stringify(shared));
+  dr.exercises[1].sets = [tread];
+  dr.exercises.push({ exerciseId: 'latzug', name: 'Latzug', target: null, sets: [], note: '' });
+  const ed = M.editedSession(shared, dr, '2026-12-11T20:00:00+01:00');
+  eq('Nachgetragen: Laufband zählt als gemacht', [ed.exercises[1].sets, ed.exercises[1].skipped], [[tread], undefined]);
+  eq('Nachgetragen: leere Zusatzübung fällt weg', ed.exercises.length, 2);
+  eq('Nachgetragen: gilt als nicht gesendet', [ed.sharedAt, ed.editedAt, ed.id], [undefined, '2026-12-11T20:00:00+01:00', shared.id]);
+  dr.exercises[0].sets = [];
+  eq('Alle Sätze entfernt: nicht gemacht', M.editedSession(shared, dr).exercises[0].skipped, true);
+  se.sessions[ed.id] = ed;
+  eq('Nachgetragenes Training ist wieder neu für den Coach', M.unsharedSessions(se).map((x) => x.id), [ed.id]);
+  const expE = M.buildExport(se, { unshared: true });
+  yes('Export mit Nachtrag ist gültig', M.validateFile(expE).ok, M.validateFile(expE).errors.join(' | '));
+  eq('Export zeigt den Nachtrag', expE.sessions[0].editedAt, ed.editedAt);
+  yes('Ungültiges editedAt abgelehnt', !M.validateFile({ ...expE, sessions: [{ ...expE.sessions[0], editedAt: 'gestern' }] }).ok);
+  }
+
   // exercise pictures (graphics catalog)
   const gk = await load('grafiken/uebungsbilder.json');
   const vg = M.validateFile(gk);

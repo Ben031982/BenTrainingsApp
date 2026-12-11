@@ -239,6 +239,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (s?.soreness != null && !(isInt(s.soreness) && s.soreness >= 0 && s.soreness <= 10)) err(`${w}: „soreness“ muss eine ganze Zahl von 0 bis 10 sein.`);
     if (s?.energy != null && !(isInt(s.energy) && s.energy >= 1 && s.energy <= 5)) err(`${w}: „energy“ muss eine ganze Zahl von 1 bis 5 sein.`);
     if (s?.sharedAt != null && !isTs(s.sharedAt)) err(`${w}: „sharedAt“ ist kein gültiger Zeitpunkt.`);
+    if (s?.editedAt != null && !isTs(s.editedAt)) err(`${w}: „editedAt“ ist kein gültiger Zeitpunkt.`);
     if (!isStr(s?.dayName)) err(`${w}: „dayName“ fehlt.`);
     if (!Array.isArray(s?.exercises)) { err(`${w}: „exercises“ fehlt.`); return; }
     s.exercises.forEach((x, k) => {
@@ -636,6 +637,31 @@ export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
   return { fromKg: from, toKg: roundKg(from + step), reps: target.repsMin, repsMax: target.repsMax };
 }
 
+/**
+ * Offer to add weight for the remaining sets: the last done working set was rated "locker" and the
+ * selected open set is not heavier yet. Null for warm-ups, cardio and sets without extra weight.
+ */
+export function raiseOffer(rows, sel, step = DEFAULT_STEP) {
+  const r = rows[sel];
+  if (!r || r.done || r.warm || isCardio(r)) return null;
+  const prev = rows.slice(0, sel).filter((q) => q.done && !q.warm).pop();
+  if (prev?.effort !== 'easy' || !prev.weightKg || r.weightKg > prev.weightKg) return null;
+  return { fromKg: prev.weightKg, toKg: roundKg(prev.weightKg + step) };
+}
+
+/**
+ * Where "Weiter" leads: the next open exercise after the current one, then the ones left out before.
+ * Cardio at the very end of the plan stays the finish: it comes last, after all open exercises.
+ * list: [{ open, cardio }]; returns an index or -1 when nothing else is open.
+ */
+export function nextOpen(list, cur) {
+  let tail = list.length; // start of the cardio block at the end
+  while (tail > 0 && list[tail - 1].cardio) tail--;
+  const order = list.map((_, i) => i).filter((i) => i !== cur && list[i].open);
+  const rank = (i) => (i >= tail ? 2 : 0) + (i < cur ? 1 : 0);
+  return order.sort((a, b) => rank(a) - rank(b) || a - b)[0] ?? -1;
+}
+
 // ---------- weeks and streak ----------
 
 export const DEFAULT_PER_WEEK = 2;
@@ -700,7 +726,7 @@ export function newSessionId(state, d = new Date()) {
   return id;
 }
 
-/** Turns the in-progress training into a session record (only done sets). */
+/** Turns the in-progress training into a session record (only done sets; exercises without any count as left out). */
 export function finishSession(active, endedAt = localISO()) {
   return {
     id: active.id,
@@ -730,10 +756,56 @@ export function finishSession(active, endedAt = localISO()) {
         const e = { exerciseId: x.exerciseId, name: x.name, target: x.target, sets, note: x.note || '' };
         if (warm.length) e.warmupSets = warm;
         if (x.replaces) e.replaces = x.replaces;
-        if (x.skipped && !sets.length) e.skipped = true;
+        if (!sets.length) e.skipped = true;
         return e;
-      })
-      .filter((e) => e.sets.length || e.skipped || e.note),
+      }),
+  };
+}
+
+// ---------- editing a past training ----------
+
+/**
+ * Exercises that can be added to a past training: those of its plan day that are missing, substitutes
+ * of that day, and everything else in the catalog.
+ */
+export function addableExercises(state, session) {
+  const has = new Set(session.exercises.map((x) => x.exerciseId));
+  const day = state.plans[session.planId]?.days.find((d) => d.id === session.dayId);
+  const plan = [];
+  const subs = [];
+  const seen = new Set(has);
+  const replaced = new Set(session.exercises.map((x) => x.replaces).filter(Boolean)); // done as a substitute, so not missing
+  for (const x of day?.exercises || []) if (!seen.has(x.exerciseId) && !replaced.has(x.exerciseId)) { seen.add(x.exerciseId); plan.push({ exerciseId: x.exerciseId, target: targetOf(x) }); }
+  for (const x of day?.exercises || []) for (const a of x.alternatives || []) {
+    if (seen.has(a.exerciseId)) continue;
+    seen.add(a.exerciseId);
+    subs.push({ exerciseId: a.exerciseId, target: altTarget(x, a), replaces: x.exerciseId });
+  }
+  const other = Object.values(state.exercises).filter((e) => !seen.has(e.id)).map((e) => ({ exerciseId: e.id, target: null }));
+  return { plan, subs, other };
+}
+
+/** Sets to start with when an exercise without sets is filled in later: as pre-filled in a training, all target sets. */
+export function setsToAdd(state, session, { exerciseId, target }) {
+  const hist = exerciseHistory(sortedSessions(state).filter((s) => ms(s.startedAt) < ms(session.startedAt)), exerciseId);
+  if (target) return prefillSets(target, state.plans[session.planId] || { startDate: '0000-01-01' }, hist);
+  if (hist.length) return hist[0].entry.sets.map(({ effort, at, ...s }) => s);
+  return [state.exercises[exerciseId]?.kind === 'cardio' ? { minutes: 10 } : { weightKg: 0, reps: 10 }];
+}
+
+/**
+ * The session record after editing: exercises without sets count as left out (or vanish when they were
+ * not planned), and the training counts as not sent yet, so the coach gets the corrected version.
+ */
+export function editedSession(old, draft, now = localISO()) {
+  const { sharedAt, ...rest } = old;
+  return {
+    ...rest,
+    note: (draft.note || '').trim(),
+    editedAt: now,
+    exercises: draft.exercises
+      .filter((x) => x.sets.length || x.target || x.note)
+      .map(({ skipped, ...x }) => ({ ...x, ...(x.sets.length ? {} : { skipped: true }) })),
   };
 }
 

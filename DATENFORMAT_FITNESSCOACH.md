@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.0.1, 7.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 2.1, 11.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne und Trainings als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -93,7 +93,7 @@ Jede Übung steht genau einmal im Katalog. Pläne und Trainings verweisen nur ü
 | `stepKg` | nein | Kleinster Gewichtssprung am Gerät für die +/–-Tasten. Standard: `2.5` |
 | `aliases` | nein | Andere Namen derselben Übung, z. B. aus Gainsfire. Nur für die Zuordnung beim Import |
 | `setup` | nein | Setzt **nur Ben in der App**: seine Geräte-Einstellung als Freitext, z. B. „Sitz 4, Rückenpolster 2“. Steht bei jedem Training über der Übung. Der Fitnesscoach übernimmt das Feld aus dem letzten Export unverändert oder lässt es weg (dann bleibt der Wert in der App erhalten) |
-| `note` | nein | Dauerhafter Hinweis zur Übung, z. B. Technik. Steht im Training über der Übung, wenn die Übung im Plan keine eigene `note` hat |
+| `note` | nein | Dauerhafter Hinweis zur Übung, z. B. Technik. Steht im Training bei der Übung, seit App 2.1 auch dann, wenn die Übung im Plan eine eigene `note` hat |
 | `image` | nein | **Nicht vom Fitnesscoach.** Zeichnung der Übung als SVG-Text, gepflegt von Claude Code im Grafikkatalog (Abschnitt 3a). Lass das Feld weg; die App behält das vorhandene Bild |
 
 ### 3a. Übungsbilder
@@ -184,7 +184,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `repsMax` | ja | Oberes Ende. Feste Wiederholungszahl: `repsMin` = `repsMax` |
 | `weightKg` | ja | Zielgewicht (Bedeutung nach `load` der Übung) |
 | `restSec` | nein | Abweichende Satzpause für diese Übung |
-| `note` | nein | Hinweis, der beim Training über der Übung steht |
+| `note` | nein | Deine Notiz an Ben zu dieser Übung. Steht seit App 2.1 im Training hervorgehoben über den Sätzen, beschriftet mit „Coach:“. Nimmt Ben eine Ersatzübung, steht sie dort als „Coach zu …“ mit dem Namen der Planübung |
 | `warmup` | nein | `true` = vor dieser Übung 2 Aufwärmsätze (siehe unten). Nur bei der ersten Übung je großer Muskelgruppe |
 | `alternatives` | nein | Ersatzübungen, falls das Gerät belegt ist (siehe unten) |
 | `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan die Zielwerte dieser Übung geändert hat (`weightKg`, `repsMin`, `repsMax`, bei Ausdauer `minutes` und die Gerätewerte aus Abschnitt 4a). Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
@@ -204,6 +204,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `weightKg` | ja bei Kraftübungen | Startgewicht der Ersatzübung (Bedeutung nach ihrem `load`, Kurzhanteln also je Hand) |
 | `sets`, `repsMin`, `repsMax` | nein | Nur angeben, wenn sie von der Planübung abweichen; sonst übernimmt die App die Werte der Planübung |
 | `minutes` und Gerätewerte (Abschnitt 4a) | nein | Bei Ausdauer-Ersatz (z. B. Laufband → Crosstrainer). Ohne `minutes` gilt die Dauer der Planübung; Gerätewerte gelten nur, wenn sie beim Ersatz stehen |
+| `note` | nein | Notiz an Ben nur für die Ersatzübung, wird wie bei der Planübung als „Coach:“ angezeigt (ab App 2.1) |
 
 Gibt es seit dem Planstart schon ein Training der Ersatzübung, füllt die App deren letzte Werte vor, sonst das Startgewicht.
 
@@ -248,7 +249,7 @@ Ausdauer-Übungen haben keine Sätze, Wiederholungen und Gewichte, sondern eine 
 
 ## 5. `sessions` – absolvierte Trainings
 
-Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **tatsächlich gemachte Sätze** hinein. Sätze, die im Plan standen, aber nicht gemacht wurden, fehlen einfach; der Vergleich mit `target.sets` zeigt das.
+Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **tatsächlich gemachte Sätze** hinein. Sätze, die im Plan standen, aber nicht gemacht wurden, fehlen einfach; der Vergleich mit `target.sets` zeigt das. Übungen des Tages, von denen kein Satz gemacht wurde, stehen ab App 2.1 mit `"skipped": true` und leeren `sets` drin. In älteren Trainings (bis 11.12.2026) fehlen sie teils ganz, auch wenn Ben sie gemacht, aber das Abhaken nicht geklappt hat, vor allem das Laufband am Schluss.
 
 ```json
 {
@@ -292,6 +293,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `note` | nein | Notiz zum ganzen Training |
 | `soreness` | nein | Muskelkater vor dem Training, ganze Zahl 0 bis 10 (0 = keiner, 10 = stark). Ben tippt ihn beim Start an; fehlt, wenn er die Abfrage übersprungen hat |
 | `energy` | nein | Tagesform vor dem Training, ganze Zahl 1 bis 5 (1 = schlapp, 5 = top). Wie `soreness` |
+| `editedAt` | nein | Zeitpunkt, zu dem Ben das Training nachträglich geändert oder ergänzt hat (ab App 2.1). **Hast du ein Training mit dieser `id` schon, ersetze es durch die neue Fassung und zähle es nicht doppelt** |
 | `short` | nein | `true`, wenn Ben die Kurzversion gewählt hat: nur die ersten 4 Übungen des Tages (für Tage mit wenig Energie). Fehlende Übungen sind dann kein Auslassen |
 | `exercises` | ja | Übungen in tatsächlicher Reihenfolge |
 
@@ -303,7 +305,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `name` | ja | Name zum Zeitpunkt des Trainings (bleibt lesbar, auch wenn die Übung später umbenannt wird) |
 | `target` | nein | Kopie der Planvorgabe an diesem Tag: `sets`, `repsMin`, `repsMax`, `weightKg`, bei Ausdauer `minutes` und die Gerätewerte aus Abschnitt 4a. `null`, wenn die Übung spontan dazukam oder aus Gainsfire stammt |
 | `sets` | ja | Gemachte Sätze. Leer, wenn die Übung übersprungen wurde |
-| `skipped` | nein | `true`, wenn die Übung bewusst ausgelassen wurde |
+| `skipped` | nein | `true`, wenn von der Übung kein Satz gemacht wurde: übersprungen oder beim Abschließen noch offen |
 | `replaces` | nein | Bei einer Ersatzübung: `exerciseId` der Planübung, die sie ersetzt hat (Gerät war belegt) |
 | `warmupSets` | nein | Gemachte Aufwärmsätze (`weightKg`, `reps`, `at`). **Nicht** in Volumen, Bestwerte oder Steigerungen einrechnen |
 | `note` | nein | Notiz zur Übung, auch Beschwerden (in der App beschriftet mit „Notiz / Beschwerden“, z. B. „zieht im Ellbogen“) |
@@ -315,7 +317,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `weightKg` | ja | Tatsächliches Gewicht (Bedeutung nach `load`) |
 | `reps` | ja | Tatsächliche Wiederholungen |
 | `effort` | nein | Wie schwer es sich angefühlt hat, siehe unten. Fehlt, wenn nicht angetippt |
-| `at` | nein | Zeitpunkt, an dem der Satz abgehakt wurde. Daraus ergeben sich die echten Pausen |
+| `at` | nein | Zeitpunkt, an dem der Satz abgehakt wurde. Daraus ergeben sich die echten Pausen. Fehlt bei nachgetragenen Sätzen |
 
 **Ausdauer-Eintrag** (`sets[]` einer Ausdauer-Übung): genau ein Eintrag mit den tatsächlichen Werten statt `weightKg` und `reps`:
 
@@ -354,6 +356,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 **Doppelprogression** (`"progression": "double"`). Ziel: erst die Wiederholungen steigern, dann das Gewicht.
 - Hat Ben beim letzten Mal **in allen Zielsätzen `repsMax` erreicht**, zeigt die App: „Ziel erreicht – heute +2,5 kg?“ (Sprung = `stepKg` der Übung). Ben übernimmt den Vorschlag mit einem Tipp oder ignoriert ihn.
 - Für Ausdauer-Übungen gibt es keinen Steigerungshinweis. Dauer, Steigung oder Tempo erhöht der Fitnesscoach im Plan.
+- Bewertet Ben einen Satz mit „locker“, bietet die App ab 2.1 an, die restlichen Sätze der Übung um einen Sprung (`stepKg`) zu erhöhen. Unterschiedliche Gewichte innerhalb einer Übung sind also normal.
 - Die App ändert den Plan dabei **nicht**. Das Zielgewicht im Plan bleibt, bis der Fitnesscoach oder Ben es ändert. Für die Auswertung zählen die Sätze in `sessions`.
 
 **Plan in der App ändern.** Ben kann je Trainingstag Gewicht, Sätze und Wiederholungsbereich jeder Übung selbst ändern, bei Ausdauer-Übungen Dauer, Steigung und Tempo. Der geänderte Plan steht im nächsten Export unter `plans`, geänderte Übungen mit `changedAt`. Prüfe beim Auswerten also immer die Planwerte im Export, nicht nur den zuletzt von dir erzeugten Plan.
@@ -398,7 +401,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 ### 8.3 Export auswerten
 
-Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings, die du noch nicht bekommen hast, und Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Sinnvolle Auswertungen:
+Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings, die du noch nicht bekommen hast, und Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Ein nachträglich geändertes Training (`editedAt`) kommt dabei ein zweites Mal mit derselben `id`: Die neue Fassung ersetzt die alte. Sinnvolle Auswertungen:
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2) und je Woche
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten

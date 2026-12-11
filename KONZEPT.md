@@ -60,6 +60,16 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 
 **Bewusst nicht in Version 1:** Übungen im Plan hinzufügen, entfernen oder umsortieren (das macht der Fitnesscoach), Wochenzyklen, Supersätze, Körpergewicht, Apple Health, Watch, Konten oder Cloud-Sync. Das Datenformat lässt Platz für diese Erweiterungen.
 
+**Neu in Version 2.1 (nach Bens Anmerkungen vom 11.12.2026):**
+- Fehler behoben: Wer einen Wert eintippte und direkt „Erledigt“, „Abschließen“ oder „Speichern“ tippte, verlor den Tipp, weil die Seite sich beim Verlassen des Feldes neu aufbaute.
+- Beim Abschließen zeigt die App „Noch offen: 2 Übungen“ mit Namen zum Hinspringen. „Trotzdem abschließen“ meldet sie dem Coach als nicht gemacht.
+- „Weiter“ führt zur nächsten offenen Übung und danach zu den ausgelassenen; Ausdauer am Ende des Plans bleibt der Schluss.
+- Jeder erledigte Satz lässt sich antippen und neu bewerten, „Fertig“ klappt ihn zu.
+- Nach „locker“ bietet die App mehr Gewicht für die restlichen Sätze an. Der Knopf „Schritt 2,5 kg“ steht nur noch unter „Werte ändern“.
+- Notizen des Coaches stehen hervorgehoben mit „Coach:“ in der Übung, zusätzlich zum Technik-Satz.
+- Verlauf → Training → „Bearbeiten / nachtragen“: Werte, Bewertungen und Notizen ändern, Sätze und Übungen ergänzen. Das Training gilt danach wieder als nicht gesendet (`editedAt`).
+- Zoomen ist gesperrt (Doppeltipp und zwei Finger).
+
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
 Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.
