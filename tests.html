@@ -273,9 +273,13 @@ try {
   const rs = (d) => ({ id: `s-${d}-r`, source: 'app', planId: rowId, dayId: 'R', dayName: 'Rudern zuhause', startedAt: `${d}T09:00:00+01:00`, exercises: [] });
   eq('Als Nächstes: Gym, solange das Wochenziel offen ist', (({ area, dayId, done }) => ({ area, dayId, done }))(M.nextUp(sar, [], '2026-12-09')), { area: 'Gym', dayId: 'A', done: false });
   const sx = [gs('2026-12-08', 'B'), gs('2026-12-07', 'A')];
-  eq('Als Nächstes: Ausdauer, wenn Gym erreicht ist', M.nextUp(sar, sx, '2026-12-09').area, 'Ausdauer');
+  eq('Als Nächstes: bleibt Gym, wenn das Ziel erreicht ist', (({ area, done }) => ({ area, done }))(M.nextUp(sar, sx, '2026-12-09')), { area: 'Gym', done: true });
+  eq('Als Nächstes: Rudern zählt nicht fürs Gym-Ziel', M.nextUp(sar, [rs('2026-12-09'), rs('2026-12-08')], '2026-12-09').done, false);
+  sar.meta.areaOrder = ['Ausdauer', 'Gym'];
+  eq('Als Nächstes: Gym, auch wenn Ausdauer vorne steht', M.nextUp(sar, [], '2026-12-09').area, 'Gym');
+  sar.meta.areaOrder = [];
   const sy = [rs('2026-12-09'), ...sx];
-  eq('Als Nächstes: alle Ziele erreicht', (({ area, dayId, done }) => ({ area, dayId, done }))(M.nextUp(sar, sy, '2026-12-09')), { area: 'Gym', dayId: 'A', done: true });
+  eq('Als Nächstes: Ziel erreicht, auch gerudert', (({ area, dayId, done }) => ({ area, dayId, done }))(M.nextUp(sar, sy, '2026-12-09')), { area: 'Gym', dayId: 'A', done: true });
   eq('Trainings je Bereich', [M.areaSessions(sar, sy, 'Gym').length, M.areaSessions(sar, sy, 'Ausdauer').length], [2, 1]);
   eq('Gainsfire-Training zählt für Gym', M.sessionArea(sar, { source: 'gainsfire', exercises: [{ sets: [{ weightKg: 10, reps: 8 }] }] }), 'Gym');
   eq('Übung im Plan: Bereich und Tag', M.exercisePlaces(sar, 'beinpresse').map((x) => `${x.area} ${x.day.name}`), ['Gym Plan A']);

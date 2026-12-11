@@ -428,7 +428,10 @@ export function personalBests(state, session, sessionsDesc) {
   return out;
 }
 
-/** The area the streak counts: Gym, or the first area if there is none called Gym. */
+/**
+ * The main area: Gym, or the first area if there is none called Gym. Only it has a weekly goal and
+ * a streak and is suggested as next; training in all other areas (e.g. rowing at home) is optional.
+ */
 export function streakArea(list) {
   return list.find((a) => a.name === 'Gym') || list[0] || null;
 }
@@ -436,18 +439,13 @@ export function streakArea(list) {
 /** Sessions that count for an area. */
 export const areaSessions = (state, sessions, name) => sessions.filter((s) => sessionArea(state, s) === name);
 
-/**
- * What to train next: the first area (in order) whose weekly goal is still open, with the
- * suggested day of its newest package. If every goal is reached, the first area (done: true).
- */
+/** What to train next: the suggested day of the main area's newest package; done: its weekly goal is reached. */
 export function nextUp(state, sessionsDesc, today = localDate()) {
-  const list = areas(state);
-  if (!list.length) return null;
-  const withCount = list.map((a) => ({ a, count: weeks(areaSessions(state, sessionsDesc, a.name), 1, today)[0].count }));
-  const open = withCount.find((x) => x.count < x.a.goal);
-  const { a, count } = open || withCount[0];
+  const a = streakArea(areas(state));
+  if (!a) return null;
+  const { count } = weeks(areaSessions(state, sessionsDesc, a.name), 1, today)[0];
   const plan = a.plans[0];
-  return { area: a.name, plan, dayId: suggestedDayId(plan, sessionsDesc), count, goal: a.goal, done: !open };
+  return { area: a.name, plan, dayId: suggestedDayId(plan, sessionsDesc), count, goal: a.goal, done: count >= a.goal };
 }
 
 /** What an import would change, for the preview. */

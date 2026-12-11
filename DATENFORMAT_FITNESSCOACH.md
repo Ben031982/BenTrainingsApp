@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.1, 11.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 2.1.1, 11.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne und Trainings als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -162,7 +162,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `defaultRestSec` | ja | Standard-Satzpause in Sekunden |
 | `endDate` | nein | Letzter Tag, an dem das Paket gilt (JJJJ-MM-TT, nicht vor `startDate`). Ab 3 Tagen vorher zeigt die App „läuft am … aus“ mit dem Knopf „Neues Paket anfordern“. Ben kann das Datum in der App setzen; eine neue Version desselben Pakets ohne `endDate` behält es |
 | `area` | nein | Bereich, in dem das Paket auf der Pläne-Seite steht, z. B. `"Gym"` oder `"Zuhause"`, höchstens 30 Zeichen. Fehlt das Feld, nimmt die App `"Gym"` bei Paketen mit Kraftübungen, sonst `"Ausdauer"`. Ben kann den Bereich in der App ändern; eine neue Version desselben Pakets (gleiche `id`) ohne `area` behält ihn |
-| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Gilt für den Bereich des Pakets (bei mehreren Paketen im Bereich der höchste Wert). Die App zeigt damit „Diese Woche: 1 von 2“ je Bereich. Die Serie (Wochen in Folge mit erreichtem Ziel) zählt nur den Bereich „Gym“ |
+| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Wirkt nur im Bereich „Gym“ (bei mehreren Paketen dort der höchste Wert): Die App zeigt damit „Diese Woche: 1 von 2“ und die Serie (Wochen in Folge mit erreichtem Ziel). **Alle anderen Bereiche, z. B. Rudern zuhause, sind immer optional**: ohne Wochenziel und ohne Vorschlag. Dort nicht als Versäumnis werten |
 | `note` | nein | Hinweis zum ganzen Plan, wird beim Import angezeigt |
 | `days` | ja | Trainingstage in der Reihenfolge, in der sie wechseln |
 
@@ -342,7 +342,7 @@ Ausdauer-Einträge zählen in der App nicht als Sätze und fließen nicht in Vol
 
 Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der App richtig ankommen.
 
-**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete, gruppiert nach Bereich (`area`, z. B. Gym und Zuhause) und darin in der Reihenfolge von `days`. Die Reihenfolge der Bereiche legt Ben fest. Ben wählt frei. Als „dran“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Ganz oben steht „Als Nächstes“: der dran-Tag des ersten Bereichs, dessen Wochenziel noch offen ist. Gib Trainingstagen deshalb klare, unterscheidbare Namen. Der `note` des Pakets steht in der Detailansicht jedes Tages als „Hinweis vom Coach“.
+**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete, gruppiert nach Bereich (`area`, z. B. Gym und Zuhause) und darin in der Reihenfolge von `days`. Die Reihenfolge der Bereiche legt Ben fest. Ben wählt frei. Als „dran“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Ganz oben steht „Als Nächstes“: der dran-Tag des Bereichs „Gym“, nach erreichtem Wochenziel als „Wochenziel erreicht“. Andere Bereiche schlägt die App nie vor. Gib Trainingstagen deshalb klare, unterscheidbare Namen. Der `note` des Pakets steht in der Detailansicht jedes Tages als „Hinweis vom Coach“.
 
 **Vorbelegung der Sätze.** Gewicht und Wiederholungen sind vorausgefüllt, Ben muss sie meist nur abhaken:
 - Gibt es seit `startDate` des Planpakets, zu dem der gewählte Tag gehört, schon ein Training dieser Übung, nimmt die App die Werte vom letzten Mal, Satz für Satz.
@@ -405,7 +405,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2) und je Woche
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
-- Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
+- Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`, nur für Gym), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
 - Muskelkater (`soreness`) und Tagesform (`energy`): Hängen schwache Trainings mit hohem Muskelkater oder schlechter Tagesform zusammen? Fehlen die Felder, hat Ben die Abfrage übersprungen; nicht nachfragen
 - echte Pausen aus den `at`-Zeitpunkten
 - Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen

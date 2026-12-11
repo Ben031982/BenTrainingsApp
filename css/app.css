@@ -47,6 +47,7 @@ button.setup { display: block; padding: 6px 0; }
 .wd.future { opacity: .45; }
 .wcount { font-size: 14px; color: var(--mut); text-align: right; min-width: 52px; }
 .cal .wcount { min-width: 0; }
+.week .wcount { min-width: 68px; } /* same width in every row, so the days line up */
 .wcount.ok { color: var(--ok); font-weight: 600; }
 .streak { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 600; color: var(--acc); }
 .flsm { width: 12px; height: 17px; }

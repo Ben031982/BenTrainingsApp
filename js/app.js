@@ -263,9 +263,11 @@ function renderWeekCard(list, sess) {
     : multi ? '' : `<span class="m small">Ziel: ${plural(sa.goal, 'Training', 'Trainings')} pro Woche</span>`;
   const rows = list.map((a) => {
     const wk = M.weeks(M.areaSessions(S, sess, a.name), 1)[0];
-    const ok = wk.count >= a.goal;
+    // only the main area has a goal, everything else is optional
+    const ok = a === sa && wk.count >= a.goal;
+    const text = a === sa ? `${Math.min(wk.count, 99)} von ${a.goal}${ok ? ' ✓' : ''}` : wk.count ? `${wk.count}×` : 'optional';
     return `<div class="warea">${multi ? `<span class="m small">${esc(a.name)}</span>` : ''}
-      <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${ok ? 'ok' : ''}">${Math.min(wk.count, 99)} von ${a.goal}${ok ? ' ✓' : ''}</span></div></div>`;
+      <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${ok ? 'ok' : ''}">${text}</span></div></div>`;
   }).join('');
   // on days without energy: the short version counts just the same
   const hint = st.done ? '' : `<span class="m small">Auch Kurz · ${SHORT_N} zählt fürs Wochenziel.</span>`;
@@ -304,7 +306,7 @@ function renderNextUp(sess) {
   const p = nx.plan;
   const d = p.days.find((q) => q.id === nx.dayId);
   return `<section class="card next">
-    <span class="lbl">${nx.done ? `Alle Wochenziele erreicht · ${esc(nx.area)}` : `Als Nächstes · ${esc(nx.area)}`}</span>
+    <span class="lbl">${nx.done ? `Wochenziel erreicht · ${esc(nx.area)}` : `Als Nächstes · ${esc(nx.area)}`}</span>
     <button class="nexthead" data-act="plandetail" data-p="${esc(p.id)}" data-d="${esc(d.id)}"><span><b class="pn">${esc(d.name)}</b><br>
       <span class="m small">${esc(dayInfo(d))} · ${lastText(M.lastDaySession(p, d, sess))}</span></span><span class="m">›</span></button>
     ${startButtons(p, d, !nx.done)}
@@ -1195,7 +1197,7 @@ function renderMore() {
           <div class="areafield"><label class="lbl" for="end-${esc(p.id)}">Gilt bis</label><input id="end-${esc(p.id)}" class="field" type="date" data-change="planend" data-id="${esc(p.id)}" value="${esc(p.endDate || '')}" min="${esc(p.startDate)}" aria-label="${esc(p.name)} gilt bis">${p.endDate
             ? `<button class="chip" data-act="clearend" data-id="${esc(p.id)}" aria-label="Ende von ${esc(p.name)} entfernen">Entfernen</button>` : ''}</div>`}</div>`).join('') : '<span class="m small">Noch keine Pläne.</span>'}
       <datalist id="arealist">${[...new Set(['Gym', 'Zuhause', 'Ausdauer', ...Object.values(S.plans).map(M.areaOf)])].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
-      ${plans.some((p) => p.status !== 'archived') ? '<span class="m small">Pakete mit gleichem Bereich stehen auf der Pläne-Seite zusammen und haben ein gemeinsames Wochenziel. Die Serie zählt nur „Gym“. Mit „Gilt bis“ erinnert die App 3 Tage vorher ans nächste Paket.</span>' : ''}
+      ${plans.some((p) => p.status !== 'archived') ? '<span class="m small">Pakete mit gleichem Bereich stehen auf der Pläne-Seite zusammen. Ein Wochenziel hat nur Gym, alles andere ist optional. Die Serie zählt nur „Gym“. Mit „Gilt bis“ erinnert die App 3 Tage vorher ans nächste Paket.</span>' : ''}
     </section>
     <section class="card stackc"><b>Pause und Alarm</b>
       <label class="chk"><input type="checkbox" data-change="set" data-k="sound" ${st.sound ? 'checked' : ''}><span>Ton am Pausenende (wenn die App offen ist)</span></label>
