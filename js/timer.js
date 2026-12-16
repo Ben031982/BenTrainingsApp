@@ -13,13 +13,13 @@ export function unlockAudio() {
   }
 }
 
-/** Three short beeps, the last one higher. */
-export function beep() {
+/** Three short beeps, the last one higher; n = 1: a single one. */
+export function beep(n = 3) {
   if (!ctx) return;
   try {
     if (ctx.state === 'suspended') ctx.resume();
     const t0 = ctx.currentTime + 0.02;
-    [0, 0.28, 0.56].forEach((d, i) => {
+    [0, 0.28, 0.56].slice(0, n).forEach((d, i) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = 'sine';

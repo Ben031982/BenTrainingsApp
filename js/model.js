@@ -6,7 +6,12 @@ export const VERSION = 1;
 export const DEFAULT_STEP = 2.5;
 export const EFFORTS = ['easy', 'ok', 'hard'];
 export const EFFORT_LABEL = { easy: 'locker', ok: 'passt', hard: 'am Limit' };
-const LOADS = ['total', 'perHand', 'bodyweightPlus'];
+const LOADS = ['total', 'perHand', 'bodyweightPlus', 'bodyweight', 'band'];
+/** Suggested resistance bands; the plan may name another one, e.g. a color. */
+export const BANDS = ['leicht', 'mittel', 'schwer'];
+const BAND_MAX = 20;
+/** Catalog exercises without a weight: body weight only, or a resistance band. Their sets have no weightKg. */
+export const isFree = (e) => e?.load === 'bodyweight' || e?.load === 'band';
 const KINDS = ['strength', 'cardio'];
 /** Cardio values: minutes always; treadmill incline and speed; rower damper level, stroke rate and distance. */
 export const CARDIO_KEYS = ['minutes', 'inclinePct', 'speedKmh', 'damper', 'strokesPerMin', 'distanceM'];
@@ -17,10 +22,27 @@ export const isCardio = (x) => x?.minutes != null;
 
 // exercises done one arm or leg after the other (catalog: perSide): a set keeps both sides, `reps` is the weaker one
 export const hasSides = (s) => s?.repsLeft != null;
-export const strengthSet = (weightKg, reps, perSide = false) => ({ weightKg, reps, ...(perSide ? { repsLeft: reps, repsRight: reps } : {}) });
+/** Exercises held for a time (catalog: timed): targets have secMin/secMax, sets seconds instead of reps. */
+export const isTimed = (x) => x?.seconds != null || x?.secMin != null;
+/** What counts in a set: seconds or repetitions. */
+export const amountOf = (s) => s.seconds ?? s.reps;
+/** The values of a strength set (from a set or a plain object), both sides alike when perSide. */
+export const setOf = (s, perSide = false) => ({
+  ...(s.weightKg != null ? { weightKg: s.weightKg } : {}),
+  ...(s.seconds != null ? { seconds: s.seconds } : { reps: s.reps, ...(perSide ? { repsLeft: s.reps, repsRight: s.reps } : {}) }),
+  ...(s.band ? { band: s.band } : {}),
+});
+export const strengthSet = (weightKg, reps, perSide = false) => setOf({ weightKg, reps }, perSide);
+/** First set of a target, before there is any history. */
+export const firstSet = (t, perSide = false) => setOf({ weightKg: t.weightKg, band: t.band, ...(isTimed(t) ? { seconds: t.secMin } : { reps: t.repsMin }) }, perSide);
+/** Same kind of values, so one can be pre-filled from the other. */
+const sameForm = (a, b) => isCardio(a) === isCardio(b) && (isCardio(a) || (isTimed(a) === isTimed(b) && (a.weightKg == null) === (b.weightKg == null)));
+/** Highest weight of some sets, null without any. */
+export const topKg = (sets) => { const w = sets.filter((s) => !isCardio(s) && s.weightKg != null).map((s) => s.weightKg); return w.length ? Math.max(...w) : null; };
 const sidesOf = (s) => (hasSides(s) ? { repsLeft: s.repsLeft, repsRight: s.repsRight } : {});
-/** Sets the repetitions of a set. k: reps (both sides), repsLeft or repsRight. follow: right goes along with left until it was changed itself. */
+/** Sets the repetitions of a set. k: reps (both sides), repsLeft, repsRight or seconds. follow: right goes along with left until it was changed itself. */
 export function setReps(s, k, v, follow = false) {
+  if (k === 'seconds') { s.seconds = v; return; }
   if (!hasSides(s)) { s.reps = v; return; }
   const together = k === 'reps' || (follow && k === 'repsLeft' && !s.ownRight && s.repsLeft === s.repsRight);
   if (k !== 'repsRight') s.repsLeft = v;
@@ -40,7 +62,7 @@ export function cardioKeysOf(t) {
 
 /** The target fields of a plan exercise, as used in a training. */
 export function targetOf(x) {
-  const keys = isCardio(x) ? CARDIO_KEYS : ['sets', 'repsMin', 'repsMax', 'weightKg'];
+  const keys = isCardio(x) ? CARDIO_KEYS : ['sets', 'repsMin', 'repsMax', 'secMin', 'secMax', 'weightKg', 'band'];
   const t = {};
   for (const k of keys) if (x[k] != null) t[k] = x[k];
   return t;
@@ -48,19 +70,22 @@ export function targetOf(x) {
 
 /**
  * Target of a substitute exercise: its own fields win, missing ones come from the main exercise
- * (sets and rep range for strength, minutes for cardio). Weight always comes from the substitute.
+ * (sets and rep range for strength, minutes for cardio). Weight and band always come from the substitute.
+ * ex: catalog entry of the substitute, it decides about weight and time.
  */
-export function altTarget(main, alt) {
-  if (isCardio(alt) || (isCardio(main) && alt.weightKg == null)) {
+export function altTarget(main, alt, ex = null) {
+  if (isCardio(alt) || (isCardio(main) && alt.weightKg == null && !isFree(ex) && !ex?.timed)) {
     const t = { minutes: alt.minutes ?? main.minutes };
     for (const k of CARDIO_KEYS) if (k !== 'minutes' && alt[k] != null) t[k] = alt[k];
     return t;
   }
   return {
     sets: alt.sets ?? main.sets ?? 2,
-    repsMin: alt.repsMin ?? main.repsMin ?? 8,
-    repsMax: alt.repsMax ?? main.repsMax ?? 12,
-    weightKg: alt.weightKg,
+    ...(ex?.timed
+      ? { secMin: alt.secMin ?? main.secMin ?? 30, secMax: alt.secMax ?? main.secMax ?? 45 }
+      : { repsMin: alt.repsMin ?? main.repsMin ?? 8, repsMax: alt.repsMax ?? main.repsMax ?? 12 }),
+    ...(isFree(ex) ? {} : { weightKg: alt.weightKg }),
+    ...(alt.band ? { band: alt.band } : {}),
   };
 }
 
@@ -144,9 +169,9 @@ const isTs = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d
 
 /**
  * Checks a parsed file against format version 1.
- * knownExerciseIds: exercises already in the app (references to them are accepted).
+ * knownExerciseIds: exercises already in the app (references to them are accepted); known: their catalog entries.
  */
-export function validateFile(obj, knownExerciseIds = new Set()) {
+export function validateFile(obj, knownExerciseIds = new Set(), known = {}) {
   const errors = [];
   const err = (m) => { if (errors.length < 25) errors.push(m); };
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
@@ -175,16 +200,32 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     else if (seenEx.has(e.id)) err(`${w}: „id“ kommt doppelt vor.`);
     if (!isStr(e?.name)) err(`${w}: „name“ fehlt.`);
     if (e?.kind != null && !KINDS.includes(e.kind)) err(`${w}: „kind“ muss strength oder cardio sein.`);
-    if (e?.kind === 'cardio' ? e?.load != null && !LOADS.includes(e.load) : !LOADS.includes(e?.load)) err(`${w}: „load“ muss total, perHand oder bodyweightPlus sein.`);
+    if (e?.kind === 'cardio' ? e?.load != null && !LOADS.includes(e.load) : !LOADS.includes(e?.load)) err(`${w}: „load“ muss total, perHand, bodyweight, band oder bodyweightPlus sein.`);
     if (e?.stepKg != null && !(isNum(e.stepKg) && e.stepKg > 0)) err(`${w}: „stepKg“ muss eine Zahl > 0 sein.`);
     if (e?.perSide != null && typeof e.perSide !== 'boolean') err(`${w}: „perSide“ muss true oder false sein.`);
     else if (e?.perSide && e.kind === 'cardio') err(`${w}: „perSide“ gibt es nur bei Kraftübungen.`);
+    if (e?.timed != null && typeof e.timed !== 'boolean') err(`${w}: „timed“ muss true oder false sein.`);
+    else if (e?.timed && e.kind === 'cardio') err(`${w}: „timed“ gibt es nur bei Kraftübungen; Ausdauer hat „minutes“.`);
+    else if (e?.timed && e.perSide) err(`${w}: „timed“ und „perSide“ gehen nicht zusammen. Für jede Seite einen eigenen Satz planen.`);
     if (e?.aliases != null && !Array.isArray(e.aliases)) err(`${w}: „aliases“ muss eine Liste sein.`);
     if (e?.setup != null && typeof e.setup !== 'string') err(`${w}: „setup“ muss Text sein.`);
     if (e?.image != null && !isImage(e.image)) err(`${w}: „image“ muss eine SVG-Zeichnung sein (beginnt mit <svg, höchstens 20 KB, ohne Skripte).`);
     if (isId(e?.id)) { ids.add(e.id); seenEx.add(e.id); if (e.kind === 'cardio') cardioIds.add(e.id); }
   });
   const ref = (id, w) => { if (!ids.has(id)) err(`${w}: Übung „${id}“ fehlt im Katalog („exercises“).`); };
+  const inFile = Object.fromEntries(exercises.filter((e) => e?.id).map((e) => [e.id, e]));
+  // "timed" left out in an update keeps what the app has, as with perSide
+  const exOf = (id) => ({ ...inFile[id] || known[id], timed: inFile[id]?.timed ?? known[id]?.timed });
+  const range = (x, min, max) => isInt(x?.[min]) && isInt(x?.[max]) && x[min] > 0 && x[max] >= x[min];
+  /** Reps or seconds and the band of a plan exercise or substitute. need: the range must be given. */
+  const strengthFields = (x, w, need) => {
+    const e = exOf(x?.exerciseId);
+    const [min, max, oMin, oMax] = e.timed ? ['secMin', 'secMax', 'repsMin', 'repsMax'] : ['repsMin', 'repsMax', 'secMin', 'secMax'];
+    if (x?.[oMin] != null || x?.[oMax] != null) err(e.timed ? `${w}: Übung auf Zeit („timed“) braucht „secMin“/„secMax“ statt „repsMin“/„repsMax“.` : `${w}: „secMin“/„secMax“ gibt es nur bei Übungen mit "timed": true im Katalog.`);
+    else if ((need || x?.[min] != null || x?.[max] != null) && !range(x, min, max)) err(`${w}: „${min}“/„${max}“ sind ungültig.`);
+    if (x?.band != null && !(e.load === 'band' && isStr(x.band) && x.band.trim().length <= BAND_MAX)) err(`${w}: „band“ ist ein kurzer Text wie "mittel" und gibt es nur bei "load": "band".`);
+    if (isFree(e) && x?.weightKg != null) err(`${w}: Übung ohne Gewicht („load“ ${e.load}), „weightKg“ weglassen.`);
+  };
   const cardioOptional = (x, w) => {
     if (x.inclinePct != null && !(isNum(x.inclinePct) && x.inclinePct >= 0)) err(`${w}: „inclinePct“ muss eine Zahl ≥ 0 sein.`);
     if (x.speedKmh != null && !(isNum(x.speedKmh) && x.speedKmh >= 0)) err(`${w}: „speedKmh“ muss eine Zahl ≥ 0 sein.`);
@@ -223,8 +264,8 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
           err(`${wx}: Ausdauer-Übung braucht „minutes“ statt Sätzen und Wiederholungen.`);
         } else {
           if (!(isInt(x?.sets) && x.sets > 0)) err(`${wx}: „sets“ muss eine ganze Zahl > 0 sein.`);
-          if (!(isInt(x?.repsMin) && isInt(x?.repsMax) && x.repsMin > 0 && x.repsMax >= x.repsMin)) err(`${wx}: „repsMin“/„repsMax“ sind ungültig.`);
-          if (!(isNum(x?.weightKg) && x.weightKg >= 0)) err(`${wx}: „weightKg“ muss eine Zahl sein, z. B. 12.5.`);
+          strengthFields(x, wx, true);
+          if (!isFree(exOf(x?.exerciseId)) && !(isNum(x?.weightKg) && x.weightKg >= 0)) err(`${wx}: „weightKg“ muss eine Zahl sein, z. B. 12.5.`);
         }
         if (x?.restSec != null && !(isInt(x.restSec) && x.restSec > 0)) err(`${wx}: „restSec“ muss eine ganze Zahl > 0 sein.`);
         if (x?.warmup != null && typeof x.warmup !== 'boolean') err(`${wx}: „warmup“ muss true oder false sein.`);
@@ -233,13 +274,14 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
           else x.alternatives.forEach((a, n) => {
             const wa = `${wx}, Ersatz ${n + 1}`;
             ref(a?.exerciseId, wa);
-            if (isCardio(a) || (isCardio(x) && a?.weightKg == null)) {
+            const ea = exOf(a?.exerciseId);
+            if (isCardio(a) || (isCardio(x) && a?.weightKg == null && !isFree(ea) && !ea.timed)) {
               if (a?.minutes != null && !(isNum(a.minutes) && a.minutes > 0)) err(`${wa}: „minutes“ muss eine Zahl > 0 sein.`);
               cardioOptional(a ?? {}, wa);
             } else {
-              if (!(isNum(a?.weightKg) && a.weightKg >= 0)) err(`${wa}: „weightKg“ fehlt (Startgewicht der Ersatzübung).`);
+              if (!isFree(ea) && !(isNum(a?.weightKg) && a.weightKg >= 0)) err(`${wa}: „weightKg“ fehlt (Startgewicht der Ersatzübung).`);
               if (a?.sets != null && !(isInt(a.sets) && a.sets > 0)) err(`${wa}: „sets“ muss eine ganze Zahl > 0 sein.`);
-              if ((a?.repsMin != null || a?.repsMax != null) && !(isInt(a.repsMin) && isInt(a.repsMax) && a.repsMin > 0 && a.repsMax >= a.repsMin)) err(`${wa}: „repsMin“/„repsMax“ sind ungültig.`);
+              strengthFields(a, wa, false);
             }
           });
         }
@@ -274,7 +316,8 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
         if (isCardio(st)) {
           if (!(isNum(st.minutes) && st.minutes >= 0)) err(`${wx}, Satz ${m + 1}: „minutes“ ungültig.`);
           cardioOptional(st, `${wx}, Satz ${m + 1}`);
-        } else if (!(isNum(st?.weightKg) && st.weightKg >= 0 && isInt(st?.reps) && st.reps >= 0)) err(`${wx}, Satz ${m + 1}: „weightKg“ oder „reps“ ungültig.`);
+        } else if (!(isInt(st?.seconds ?? st?.reps) && (st.seconds ?? st.reps) >= 0 && (st.weightKg == null ? obj.source === 'app' || isFree(exOf(x?.exerciseId)) : isNum(st.weightKg) && st.weightKg >= 0))) err(`${wx}, Satz ${m + 1}: „weightKg“, „reps“ oder „seconds“ ungültig.`);
+        else if (st.band != null && !(isStr(st.band) && st.band.length <= BAND_MAX)) err(`${wx}, Satz ${m + 1}: „band“ muss ein kurzer Text sein.`);
         else if (st.repsLeft != null || st.repsRight != null) {
           if (![st.repsLeft, st.repsRight].every((n) => isInt(n) && n >= 0)) err(`${wx}, Satz ${m + 1}: „repsLeft“ und „repsRight“ müssen beide ganze Zahlen ≥ 0 sein.`);
           else if (st.reps !== Math.min(st.repsLeft, st.repsRight)) err(`${wx}, Satz ${m + 1}: „reps“ muss die schwächere Seite sein (${Math.min(st.repsLeft, st.repsRight)}).`);
@@ -341,6 +384,18 @@ export function sessionArea(state, s) {
   if (p) return areaOf(p);
   const sets = s.exercises.flatMap((x) => x.sets || []);
   return sets.length && sets.every(isCardio) ? 'Ausdauer' : 'Gym';
+}
+
+const GYM = 'Gym';
+/** Training without machines, e.g. on holiday. Its full version counts for the weekly goal of Gym (the coach's rule). */
+export const isTravel = (area) => String(area || '').trim().toLowerCase() === 'unterwegs';
+/** Sessions that count for the weekly goal of the main area: Gym and Unterwegs together, Unterwegs not as short version. */
+export function goalSessions(state, sessions, main) {
+  const pair = main === GYM || isTravel(main);
+  return sessions.filter((s) => {
+    const a = sessionArea(state, s);
+    return isTravel(a) ? pair && !s.short : a === main || (pair && a === GYM);
+  });
 }
 
 /** Trainings per week a set of plans aims for (the highest perWeek, default 2). */
@@ -456,26 +511,26 @@ export function dayDiff(a, b) {
 
 // ---------- personal bests ----------
 
-/** Best set of a list: highest weight, at the same weight most reps. Cardio and empty → null. */
+/** Best set of a list: highest weight, at the same weight most reps (or seconds). Cardio and empty → null. */
 export function bestSet(sets) {
   let best = null;
   for (const s of sets || []) {
     if (isCardio(s)) continue;
-    if (!best || s.weightKg > best.weightKg || (s.weightKg === best.weightKg && s.reps > best.reps)) best = s;
+    if (!best || beats(s, best)) best = s;
   }
-  return best ? { weightKg: best.weightKg, reps: best.reps } : null;
+  return best ? setOf(best) : null;
 }
-const beats = (a, b) => a.weightKg > b.weightKg || (a.weightKg === b.weightKg && a.reps > b.reps);
+export const beats = (a, b) => (a.weightKg ?? 0) > (b.weightKg ?? 0) || ((a.weightKg ?? 0) === (b.weightKg ?? 0) && amountOf(a) > amountOf(b));
 
 /**
  * Best set of an exercise over history entries ({ session, entry }), optionally only since a date:
- * { weightKg, reps, session } or null.
+ * { weightKg, reps, session } or null. like: only sets of the same kind and with the same band as this one.
  */
-export function bestSince(hist, fromDate = null) {
+export function bestSince(hist, fromDate = null, like = null) {
   let best = null;
   for (const h of hist) {
     if (fromDate && dateOf(h.session.startedAt) < fromDate) continue;
-    const b = bestSet(h.entry.sets);
+    const b = bestSet(like ? h.entry.sets.filter((s) => sameForm(s, like) && s.band === like.band) : h.entry.sets);
     if (b && (!best || beats(b, best))) best = { ...b, session: h.session };
   }
   return best;
@@ -494,8 +549,8 @@ export function personalBests(state, session, sessionsDesc) {
   for (const x of session.exercises) {
     const now = bestSet(x.sets);
     if (!now) continue;
-    const before = bestSince(exerciseHistory(earlier, x.exerciseId), plan.startDate);
-    if (before && beats(now, before)) out.push({ exerciseId: x.exerciseId, name: x.name, ...now, before: { weightKg: before.weightKg, reps: before.reps } });
+    const before = bestSince(exerciseHistory(earlier, x.exerciseId), plan.startDate, now);
+    if (before && beats(now, before)) out.push({ exerciseId: x.exerciseId, name: x.name, ...now, before: setOf(before) });
   }
   return out;
 }
@@ -515,7 +570,7 @@ export const areaSessions = (state, sessions, name) => sessions.filter((s) => se
 export function nextUp(state, sessionsDesc, today = localDate()) {
   const a = streakArea(areas(state));
   if (!a) return null;
-  const { count } = weeks(areaSessions(state, sessionsDesc, a.name), 1, today)[0];
+  const { count } = weeks(goalSessions(state, sessionsDesc, a.name), 1, today)[0];
   const plan = a.plans[0];
   return { area: a.name, plan, dayId: suggestedDayId(plan, sessionsDesc), count, goal: a.goal, done: count >= a.goal };
 }
@@ -641,11 +696,11 @@ export function applyImport(state, data, { archiveOthers = false } = {}) {
 
 const CARDIO_FIELDS = CARDIO_KEYS.join(' ');
 const KNOWN = Object.fromEntries(Object.entries({
-  exercise: 'id name kind load perSide stepKg aliases setup note image',
+  exercise: 'id name kind load perSide timed stepKg aliases setup note image',
   plan: 'id name createdAt startDate endDate status progression defaultRestSec area perWeek note days',
   day: 'id name exercises',
-  entry: `exerciseId sets repsMin repsMax weightKg restSec note warmup alternatives changedAt ${CARDIO_FIELDS}`,
-  alt: `exerciseId sets repsMin repsMax weightKg note ${CARDIO_FIELDS}`,
+  entry: `exerciseId sets repsMin repsMax secMin secMax weightKg band restSec note warmup alternatives changedAt ${CARDIO_FIELDS}`,
+  alt: `exerciseId sets repsMin repsMax secMin secMax weightKg band note ${CARDIO_FIELDS}`,
 }).map(([k, v]) => [k, new Set(v.split(' '))]));
 /** Fields of exercises and plans this app version does not know: they would be ignored without a word. */
 export function unknownFields(data) {
@@ -661,11 +716,11 @@ export function unknownFields(data) {
   }
   return [...out].sort();
 }
-const ENTRY_KEYS = ['weightKg', 'sets', 'repsMin', 'repsMax', ...CARDIO_KEYS, 'restSec', 'warmup'];
+const ENTRY_KEYS = ['weightKg', 'band', 'sets', 'repsMin', 'repsMax', 'secMin', 'secMax', ...CARDIO_KEYS, 'restSec', 'warmup'];
 const HEAD_KEYS = ['name', 'startDate', 'endDate', 'perWeek', 'defaultRestSec', 'progression', 'note'];
 const valueOf = (o, k) => (o?.[k] === '' || o?.[k] === false ? null : o?.[k] ?? null);
 const diffOf = (a, b, keys) => keys.map((k) => ({ k, from: valueOf(a, k), to: valueOf(b, k) })).filter((c) => c.from !== c.to);
-const altKey = (x) => JSON.stringify((x.alternatives || []).map((a) => [a.exerciseId, a.weightKg ?? null, a.minutes ?? null, a.sets ?? null, a.repsMin ?? null, a.repsMax ?? null, a.note || '']));
+const altKey = (x) => JSON.stringify((x.alternatives || []).map((a) => [a.exerciseId, a.weightKg ?? null, a.minutes ?? null, a.sets ?? null, a.repsMin ?? null, a.repsMax ?? null, a.secMin ?? null, a.secMax ?? null, a.band ?? null, a.note || '']));
 /**
  * What each incoming plan package changes, for the preview. A known package is compared with itself, a new one
  * with the active packages of its area, which it usually takes over from. compared: false = nothing to compare with.
@@ -691,8 +746,7 @@ export function planChanges(state, data) {
           const id = x.exerciseId;
           const hit = before.find((q) => q.day.id === d.id && q.x.exerciseId === id) || before.find((q) => q.x.exerciseId === id);
           const done = exerciseHistory(sess, id)[0];
-          const kgs = (done?.entry.sets || []).filter((s) => !isCardio(s)).map((s) => s.weightKg);
-          const lastKg = kgs.length && x.weightKg != null ? Math.max(...kgs) : null;
+          const lastKg = x.weightKg != null ? topKg(done?.entry.sets || []) : null;
           const item = { exerciseId: id, name: nameOf(id), target: targetOf(x), isNew: !hit, fields: hit ? diffOf(hit.x, x, ENTRY_KEYS) : [] };
           // weights Ben changed while training are not in the old plan
           if (lastKg != null && lastKg !== x.weightKg && lastKg !== hit?.x.weightKg) item.last = { weightKg: lastKg, at: done.session.startedAt };
@@ -719,7 +773,7 @@ export function lastNote(sessionsDesc, exerciseId) {
   return null;
 }
 
-const TARGET_KEYS = ['weightKg', 'repsMin', 'repsMax', ...CARDIO_KEYS];
+const TARGET_KEYS = ['weightKg', 'repsMin', 'repsMax', 'secMin', 'secMax', 'band', ...CARDIO_KEYS];
 export const targetDiffers = (a, b) => TARGET_KEYS.some((k) => a[k] !== b[k]);
 
 /**
@@ -804,8 +858,8 @@ function sincePlanStart(plan, hist, target = {}) {
 /** Pre-filled sets: last values since the plan started, otherwise the plan target. */
 export function prefillSets(target, plan, hist, perSide = false) {
   let since = sincePlanStart(plan, hist, target);
-  // last time logged in the other form (e.g. treadmill as reps before cardio fields existed): use the plan
-  if (since && !since.entry.sets.every((s) => isCardio(s) === isCardio(target))) since = null;
+  // last time logged in another form (e.g. treadmill as reps before cardio fields existed): use the plan
+  if (since && !since.entry.sets.every((s) => sameForm(s, target))) since = null;
   if (isCardio(target)) {
     const src = since ? since.entry.sets[0] : target;
     const row = {};
@@ -816,16 +870,16 @@ export function prefillSets(target, plan, hist, perSide = false) {
   for (let i = 0; i < target.sets; i++) {
     if (since) {
       const s = since.entry.sets[Math.min(i, since.entry.sets.length - 1)];
-      rows.push(strengthSet(s.weightKg, s.reps, perSide));
+      rows.push(setOf(s, perSide));
     } else {
-      rows.push(strengthSet(target.weightKg, target.repsMin, perSide));
+      rows.push(firstSet(target, perSide));
     }
   }
   return rows;
 }
 
 /**
- * Easy restart after a break (the coach's rule): more than 10 days without strength training, then every
+ * Easy restart after a break (the coach's rule): more than 10 days without strength training in the gym, then every
  * training day once with 85 % of the weight and 2 sets.
  */
 export const EASE = { days: 10, factor: 0.85, sets: 2 };
@@ -833,9 +887,11 @@ export const EASE = { days: 10, factor: 0.85, sets: 2 };
  * Offer for this plan day, or null: { days, lastAt, later }. later: the break is over, but this day comes for
  * the first time since; only asked if Ben restarted easily. Not for a package that starts after the last
  * training before the break: its weights are made for now, cutting them again would be too little.
+ * Training without machines in between does not keep up the weights, so only Gym counts.
  */
 export function easeOffer(state, plan, dayId, today = localDate()) {
-  const list = sortedSessions(state).filter((s) => s.exercises.some((x) => strengthSets(x.sets)));
+  if (areaOf(plan) !== GYM) return null;
+  const list = areaSessions(state, sortedSessions(state), GYM).filter((s) => s.exercises.some((x) => strengthSets(x.sets)));
   let next = today;
   const i = list.findIndex((s) => { const gap = dayDiff(dateOf(s.startedAt), next); next = dateOf(s.startedAt); return gap > EASE.days; });
   if (i < 0) return null;
@@ -844,7 +900,7 @@ export function easeOffer(state, plan, dayId, today = localDate()) {
   if (since.length && (!since.some((s) => s.reentry) || since.some((s) => s.planId === plan.id && s.dayId === dayId))) return null;
   if (plan.startDate > dateOf(last.startedAt)) return null;
   const day = plan.days.find((d) => d.id === dayId);
-  if (!day?.exercises.some((x) => !isCardio(x) && easeApplies(x, last.startedAt))) return null;
+  if (!day?.exercises.some((x) => x.weightKg != null && easeApplies(x, last.startedAt))) return null;
   return { days: dayDiff(dateOf(last.startedAt), since.length ? dateOf(since.at(-1).startedAt) : today), lastAt: last.startedAt, later: since.length > 0 };
 }
 /**
@@ -864,11 +920,11 @@ export function easeWeight(weightKg, step = DEFAULT_STEP) {
   const w = roundKg(weightKg - steps * step);
   return w > 0 ? w : weightKg;
 }
-export const easeRows = (rows, step) => rows.slice(0, EASE.sets).map((r) => ({ ...r, weightKg: easeWeight(r.weightKg, step) }));
+export const easeRows = (rows, step) => rows.slice(0, EASE.sets).map((r) => (r.weightKg == null ? r : { ...r, weightKg: easeWeight(r.weightKg, step) }));
 /** After an easy restart: the weight from before the break, offered at the next training. */
 export function backHint(target, plan, hist) {
-  if (isCardio(target)) return null;
-  const top = (h) => Math.max(...h.entry.sets.filter((s) => !isCardio(s)).map((s) => s.weightKg));
+  if (isCardio(target) || isTimed(target) || target.weightKg == null) return null;
+  const top = (h) => topKg(h.entry.sets) ?? 0;
   const last = sincePlanStart(plan, hist, target);
   if (!last?.session.reentry) return null;
   const before = sincePlanStart(plan, hist.filter((h) => !h.session.reentry), target);
@@ -876,18 +932,25 @@ export function backHint(target, plan, hist) {
   return { fromKg: top(last), toKg: top(before), reps: target.repsMin, repsMax: target.repsMax, back: true };
 }
 
-/** Double progression: all target sets reached repsMax last time → suggest +step. */
+/**
+ * Double progression: all target sets reached the upper end last time → suggest +step. Without a weight
+ * ({ variant: true }) only a note that a harder variant is due; which one, the coach says in the next plan.
+ */
 export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
   if (plan.progression !== 'double' || isCardio(target)) return null;
   const since = sincePlanStart(plan, hist, target);
   if (!since) return null;
   const sets = since.entry.sets;
-  if (sets.some(isCardio)) return null;
+  if (!sets.every((s) => sameForm(s, target))) return null;
   if (sets.length < target.sets) return null;
   const first = sets.slice(0, target.sets);
-  if (!first.every((s) => s.reps >= target.repsMax)) return null;
-  const from = Math.max(...first.map((s) => s.weightKg));
-  return { fromKg: from, toKg: roundKg(from + step), reps: target.repsMin, repsMax: target.repsMax };
+  const timed = isTimed(target);
+  const max = timed ? target.secMax : target.repsMax;
+  if (!first.every((s) => amountOf(s) >= max)) return null;
+  const unit = timed ? { seconds: target.secMin, secMax: max } : { reps: target.repsMin, repsMax: max };
+  if (target.weightKg == null) return { variant: true, ...unit };
+  const from = topKg(first);
+  return { fromKg: from, toKg: roundKg(from + step), ...unit };
 }
 
 /**
@@ -996,7 +1059,7 @@ export function planSummary(state, plan, today = localDate()) {
   let wk = null;
   if (area === (streakArea(areas(state))?.name || 'Gym') || area === 'Gym') {
     const goal = goalOf([plan]);
-    const map = trainedByWeek(areaSessions(state, all, area));
+    const map = trainedByWeek(goalSessions(state, all, area));
     const cur = weekStart(today);
     // a week belongs to the package that holds its Thursday, so most of its days
     let w = weekStart(from);
@@ -1024,7 +1087,7 @@ export function planSummary(state, plan, today = localDate()) {
     if (runs.length) cardio.push({ exerciseId: id, name: name(id), n: runs.length, from: runs[0], to: runs.at(-1) });
     if (bests.length) {
       const [a, b] = [bests[0], bests.at(-1)];
-      lifts.push({ exerciseId: id, name: name(id), n: bests.length, from: a, to: b, trend: bests.length < 2 ? null : beats(b, a) ? 'up' : beats(a, b) ? 'down' : 'same' });
+      lifts.push({ exerciseId: id, name: name(id), n: bests.length, from: a, to: b, trend: bests.length < 2 ? null : !sameForm(a, b) || a.band !== b.band ? 'other' : beats(b, a) ? 'up' : beats(a, b) ? 'down' : 'same' });
     }
     if (!runs.length && !bests.length) open.push(name(id));
   }
@@ -1072,7 +1135,7 @@ export function finishSession(active, endedAt = localISO()) {
           return s;
         });
         const sets = x.rows.filter((r) => r.done && !r.warm).map((r) => {
-          const s = isCardio(r) ? cardioPart(r) : { weightKg: r.weightKg, reps: r.reps, ...sidesOf(r) };
+          const s = isCardio(r) ? cardioPart(r) : { ...setOf(r), ...sidesOf(r) };
           if (r.effort) s.effort = r.effort;
           if (r.at) s.at = r.at;
           return s;
@@ -1103,7 +1166,7 @@ export function addableExercises(state, session) {
   for (const x of day?.exercises || []) for (const a of x.alternatives || []) {
     if (seen.has(a.exerciseId)) continue;
     seen.add(a.exerciseId);
-    subs.push({ exerciseId: a.exerciseId, target: altTarget(x, a), replaces: x.exerciseId });
+    subs.push({ exerciseId: a.exerciseId, target: altTarget(x, a, state.exercises[a.exerciseId]), replaces: x.exerciseId });
   }
   const other = Object.values(state.exercises).filter((e) => !seen.has(e.id)).map((e) => ({ exerciseId: e.id, target: null }));
   return { plan, subs, other };
@@ -1114,8 +1177,9 @@ export function setsToAdd(state, session, { exerciseId, target }) {
   const hist = exerciseHistory(sortedSessions(state).filter((s) => ms(s.startedAt) < ms(session.startedAt)), exerciseId);
   const perSide = !!state.exercises[exerciseId]?.perSide;
   if (target) return prefillSets(target, state.plans[session.planId] || { startDate: '0000-01-01' }, hist, perSide);
-  if (hist.length) return hist[0].entry.sets.map(({ effort, at, ...s }) => (isCardio(s) ? s : strengthSet(s.weightKg, s.reps, perSide)));
-  return [state.exercises[exerciseId]?.kind === 'cardio' ? { minutes: 10 } : strengthSet(0, 10, perSide)];
+  if (hist.length) return hist[0].entry.sets.map(({ effort, at, ...s }) => (isCardio(s) ? s : setOf(s, perSide)));
+  const e = state.exercises[exerciseId];
+  return [e?.kind === 'cardio' ? { minutes: 10 } : setOf({ ...(isFree(e) ? {} : { weightKg: 0 }), ...(e?.timed ? { seconds: 30 } : { reps: 10 }) }, perSide)];
 }
 
 /**
@@ -1148,9 +1212,9 @@ export function sessionSummary(session, previousSessionsDesc) {
     if (!x.sets.length || x.sets.some(isCardio)) continue;
     const prev = exerciseHistory(previousSessionsDesc.filter((s) => s.id !== session.id && !s.reentry && ms(s.startedAt) < ms(session.startedAt)), x.exerciseId)[0];
     if (!prev || prev.entry.sets.some(isCardio)) continue;
-    const before = Math.max(...prev.entry.sets.map((s) => s.weightKg));
-    const now = Math.max(...x.sets.map((s) => s.weightKg));
-    if (now > before) increases.push({ name: x.name, from: before, to: now });
+    const before = topKg(prev.entry.sets);
+    const now = topKg(x.sets);
+    if (before != null && now > before) increases.push({ name: x.name, from: before, to: now });
   }
   const minutes = session.endedAt ? Math.max(1, Math.round((ms(session.endedAt) - ms(session.startedAt)) / 60000)) : null;
   return { sets, hard, increases, minutes, skipped: session.exercises.filter((x) => x.skipped).map((x) => x.name) };

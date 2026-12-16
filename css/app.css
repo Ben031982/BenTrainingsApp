@@ -197,6 +197,8 @@ select.field { background: var(--card); }
 .step small { font-size: 13px; color: var(--mut); font-weight: 500; }
 .actfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .bigck { min-height: 56px; border-radius: 14px; background: var(--ok); color: #06210f; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; font-size: 17px; width: 100%; }
+.bigck:disabled { opacity: .4; }
+.hold { gap: 14px; }
 .bigck:active { filter: brightness(.92); }
 .effort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 4px; }
 .effort .m { margin-right: 4px; }

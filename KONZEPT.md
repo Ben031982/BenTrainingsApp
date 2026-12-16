@@ -92,7 +92,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Der Plan-Import zeigt vor dem Übernehmen jede Änderung als „100 → 105 kg“. Ein neues Paket wird mit dem aktiven desselben Bereichs verglichen, weil es dieses meist ablöst. „Zuletzt trainiert mit …“ steht dabei, wenn Ben im Training schon ein anderes Gewicht genommen hat.
 
 **Neu in Version 2.8 (Wiedereinstiegs-Hilfe, umgesetzt 16.12.2026):**
-- Nach mehr als 10 Tagen ohne Krafttraining fragt die App beim Start: „Sanft einsteigen“ (85 % Gewicht, 2 Sätze) oder „Normal“. Ohne Auswahl startet sie normal.
+- Nach mehr als 10 Tagen ohne Gym-Training fragt die App beim Start: „Sanft einsteigen“ (85 % Gewicht, 2 Sätze) oder „Normal“. Ohne Auswahl startet sie normal.
 - Kein Angebot, wenn das Paket erst nach dem letzten Training beginnt oder die Zielwerte in der Pause geändert wurden: Diese Gewichte sind schon für danach gedacht.
 - Gerechnet wird in ganzen Schritten vom letzten Gewicht aus (31 → 26 kg bei 5-kg-Schritten), damit es das Gewicht am Gerät gibt.
 - Beim nächsten Training bietet die App das Gewicht von vor der Pause an. Das sanfte Training zählt fürs Wochenziel und trägt im Export `reentry`.
@@ -102,6 +102,13 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Sanfte Trainings zählen bei Anzahl und Wochenziel mit, bei den Gewichten nicht.
 - Eine Woche gehört zu dem Paket, in dem ihr Donnerstag liegt. Die laufende Woche zählt erst, wenn ihr Ziel erreicht ist.
 - **Sanfter Einstieg je Trainingstag:** Nach der Pause ist jeder Plan einmal sanft. Wer beim ersten Training „Normal“ wählt, wird nicht nochmal gefragt. Gerechnet wird immer vom Gewicht vor der Pause, damit Übungen in beiden Plänen nicht doppelt gekürzt werden.
+
+**Neu in Version 3.0 (Unterwegs-Paket, nach Rückmeldung des Coachs, umgesetzt 16.12.2026):**
+- Neue Übungsarten: ohne Gewicht (`bodyweight`), Widerstandsband mit Stufe als Text (`band`), auf Zeit (`timed`, Sekunden statt Wiederholungen). Sätze ohne Gewicht haben kein `weightKg`, statt einer 0, die wie ein Wert aussieht.
+- Countdown für Übungen auf Zeit: 5 Sekunden Vorlauf, Piep am Anfang und Ende, bei 0 hakt die App den Satz ab, damit man nicht zum iPhone greifen muss. „Jetzt fertig“ notiert die gehaltene Zeit.
+- Steigerung ohne Gewicht nur als Hinweis „Schwerere Variante?“. Die Variante legt der Coach fest.
+- Bereich „Unterwegs“ zählt fürs Wochenziel von Gym mit, aber nicht als Kurzversion. Für den sanften Einstieg zählt nur Gym.
+- Bestwerte mit Band gelten nur für dasselbe Band.
 
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 

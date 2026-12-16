@@ -665,6 +665,71 @@ try {
     eq('reentry im Export', exp.sessions.filter((s) => s.reentry).map((s) => s.id), ['b']);
   }
 
+  // training without machines: no weight, resistance band, timed exercises
+  {
+    const trip = await load('beispiele/plan-unterwegs-beispiel.json');
+    const ok = M.validateFile(trip);
+    eq('Unterwegs: Beispiel gültig, alle Felder bekannt', [ok.errors, M.unknownFields(ok.data)], [[], []]);
+    const bad = (fn) => { const t = JSON.parse(JSON.stringify(trip)); fn(t.plans[0].days[0].exercises, t.exercises); return M.validateFile(t).errors.join(' | '); };
+    yes('Unterwegs: Gewicht bei Übung ohne Gewicht wird abgelehnt', /ohne Gewicht/.test(bad((x) => { x[1].weightKg = 10; })));
+    yes('Unterwegs: Wiederholungen bei Übung auf Zeit werden abgelehnt', /secMin/.test(bad((x) => { Object.assign(x[5], { repsMin: 8, repsMax: 12 }); })));
+    yes('Unterwegs: Sekunden nur bei Übungen auf Zeit', /timed/.test(bad((x) => { Object.assign(x[1], { secMin: 30, secMax: 40 }); })));
+    yes('Unterwegs: falsche Spanne', /ungültig/.test(bad((x) => { x[5].secMax = 20; })));
+    yes('Unterwegs: Band nur bei Bandübungen', /band/.test(bad((x) => { x[1].band = 'mittel'; })));
+    yes('Unterwegs: auf Zeit und je Seite geht nicht zusammen', /perSide/.test(bad((x, e) => { e[5].perSide = true; })));
+    yes('Gewicht bleibt bei Geräten Pflicht', /weightKg/.test(bad((x, e) => { e[1].load = 'total'; })));
+
+    const st = fresh();
+    M.applyImport(st, ok.data);
+    const p = st.plans['plan-unterwegs-beispiel'];
+    const [split, push, row, , , plank] = p.days[0].exercises;
+    eq('Unterwegs: Bereich', M.areaOf(p), 'Unterwegs');
+    eq('Vorbelegung ohne Gewicht, je Seite', M.prefillSets(M.targetOf(split), p, [], true)[0], { reps: 8, repsLeft: 8, repsRight: 8 });
+    eq('Vorbelegung mit Band', M.prefillSets(M.targetOf(row), p, [])[0], { reps: 10, band: 'mittel' });
+    eq('Vorbelegung auf Zeit', M.prefillSets(M.targetOf(plank), p, []), [{ seconds: 30 }, { seconds: 30 }, { seconds: 30 }]);
+
+    const S1 = (id, day, sets, more = {}) => ({ id, source: 'app', planId: p.id, dayId: 'U', dayName: 'Unterwegs', startedAt: `${day}T10:00:00+01:00`, note: '', exercises: Object.entries(sets).map(([exerciseId, s]) => ({ exerciseId, name: exerciseId, sets: s, note: '' })), ...more });
+    const R = (r) => ({ ...r, done: true });
+    const fin = M.finishSession({ id: 'f', planId: p.id, dayId: 'U', dayName: 'U', startedAt: '2026-12-17T10:00:00+01:00', exercises: [
+      { exerciseId: 'liegestuetze', name: 'L', target: {}, rows: [R({ reps: 12 })] }, { exerciseId: 'rudern-band', name: 'R', target: {}, rows: [R({ reps: 12, band: 'schwer' })] }, { exerciseId: 'unterarmstuetz', name: 'U', target: {}, rows: [R({ seconds: 40, effort: 'hard' })] }] }, '2026-12-17T10:30:00+01:00');
+    eq('Gespeicherte Sätze ohne Gewicht', fin.exercises.map((x) => x.sets[0]), [{ reps: 12 }, { reps: 12, band: 'schwer' }, { seconds: 40, effort: 'hard' }]);
+    const back = M.validateFile({ format: 'trainingsapp', version: 1, exportedAt: '2026-12-17T11:00:00+01:00', source: 'app', exercises: trip.exercises, sessions: [fin] });
+    eq('Sicherung mit solchen Sätzen lässt sich einspielen', back.errors, []);
+
+    st.sessions.a = S1('a', '2026-12-17', { liegestuetze: [{ reps: 15 }, { reps: 15 }, { reps: 15 }], 'rudern-band': [{ reps: 15, band: 'mittel' }, { reps: 14, band: 'mittel' }, { reps: 15, band: 'mittel' }], unterarmstuetz: [{ seconds: 45 }, { seconds: 45 }, { seconds: 45 }] });
+    const hist = (id) => M.exerciseHistory(M.sortedSessions(st), id);
+    eq('Ziel erreicht ohne Gewicht: nur Hinweis auf schwerere Variante', M.progressionHint(M.targetOf(push), p, hist('liegestuetze')), { variant: true, reps: 8, repsMax: 15 });
+    eq('Ziel erreicht auf Zeit', M.progressionHint(M.targetOf(plank), p, hist('unterarmstuetz')), { variant: true, seconds: 30, secMax: 45 });
+    eq('Ziel noch nicht erreicht', M.progressionHint(M.targetOf(row), p, hist('rudern-band')), null);
+    eq('Letzte Werte werden vorbelegt', M.prefillSets(M.targetOf(row), p, hist('rudern-band')).map((r) => [r.reps, r.band]), [[15, 'mittel'], [14, 'mittel'], [15, 'mittel']]);
+    st.sessions.b = S1('b', '2026-12-19', { liegestuetze: [{ reps: 16 }], 'rudern-band': [{ reps: 16, band: 'leicht' }], unterarmstuetz: [{ seconds: 50 }] });
+    eq('Bestwerte: Wiederholungen und Sekunden, anderes Band zählt nicht', M.personalBests(st, st.sessions.b, M.sortedSessions(st)).map((b) => [b.exerciseId, b.reps ?? b.seconds, b.before]), [['liegestuetze', 16, { reps: 15 }], ['unterarmstuetz', 50, { seconds: 45 }]]);
+    eq('Abschluss: keine Gewichtssteigerung ohne Gewicht', M.sessionSummary(st.sessions.b, M.sortedSessions(st)).increases, []);
+    eq('Bilanz ohne Gewicht', M.planSummary(st, p, '2026-12-20').lifts.map((l) => l.trend), ['up', 'other', 'up']);
+
+    // weekly goal: Gym and full Unterwegs trainings together
+    st.plans.gym = { id: 'gym', name: 'Gym', status: 'active', startDate: '2026-12-01', perWeek: 2, progression: 'double', days: [{ id: 'A', name: 'A', exercises: [{ exerciseId: 'presse', sets: 2, repsMin: 8, repsMax: 12, weightKg: 100 }, { exerciseId: 'unterarmstuetz', sets: 3, secMin: 30, secMax: 45 }] }] };
+    st.sessions.g = { ...S1('g', '2026-12-15', { presse: [{ weightKg: 100, reps: 10 }] }), planId: 'gym', dayId: 'A' };
+    const goal = (extra = {}) => M.goalSessions({ ...st, sessions: { ...st.sessions, ...extra } }, Object.values({ ...st.sessions, ...extra }), 'Gym').map((s) => s.id).sort();
+    eq('Wochenziel: Unterwegs zählt mit', goal(), ['a', 'b', 'g']);
+    eq('Wochenziel: Kurzversion unterwegs zählt nicht', goal({ k: S1('k', '2026-12-20', { liegestuetze: [{ reps: 8 }] }, { short: true }) }), ['a', 'b', 'g']);
+    eq('Wochenziel: Kurzversion im Gym zählt', goal({ k: { ...st.sessions.g, id: 'k', short: true } }), ['a', 'b', 'g', 'k']);
+    eq('Wochenziel gilt auch für den Vorschlag', [M.nextUp(st, M.sortedSessions(st), '2026-12-20').area, M.nextUp(st, M.sortedSessions(st), '2026-12-20').count], ['Gym', 3]);
+    eq('Andere Bereiche bleiben getrennt', M.goalSessions(st, Object.values(st.sessions), 'Zuhause'), []);
+
+    // easy restart after a holiday
+    eq('Sanfter Einstieg: Unterwegs zählt nicht als Gym', M.easeOffer(st, st.plans.gym, 'A', '2026-12-28')?.days, 13);
+    eq('Sanfter Einstieg: nicht fürs Unterwegs-Training', M.easeOffer(st, p, 'U', '2027-01-10'), null);
+    eq('Sanfter Einstieg: ohne Gewicht nur weniger Sätze', M.easeRows([{ seconds: 40 }, { seconds: 40 }, { seconds: 40 }], 2.5), [{ seconds: 40 }, { seconds: 40 }]);
+
+    // substitutes of another kind
+    eq('Ersatz ohne Gewicht für Geräteübung', M.altTarget({ sets: 3, repsMin: 8, repsMax: 12, weightKg: 40 }, { exerciseId: 'liegestuetze' }, st.exercises.liegestuetze), { sets: 3, repsMin: 8, repsMax: 12 });
+    eq('Ersatz auf Zeit', M.altTarget({ sets: 3, repsMin: 8, repsMax: 12, weightKg: 40 }, { exerciseId: 'unterarmstuetz', secMin: 20, secMax: 40 }, st.exercises.unterarmstuetz), { sets: 3, secMin: 20, secMax: 40 });
+    eq('Nachtragen: Startwert auf Zeit', M.setsToAdd({ ...st, sessions: {} }, st.sessions.g, { exerciseId: 'unterarmstuetz', target: null }), [{ seconds: 30 }]);
+    const next = JSON.parse(JSON.stringify(trip)); Object.assign(next.plans[0].days[0].exercises[5], { secMin: 40, secMax: 60 }); next.plans[0].days[0].exercises[2].band = 'schwer';
+    eq('Import zeigt Sekunden und Band', M.planChanges(st, M.validateFile(next).data)[0].days[0].items.map((i) => i.fields), [[{ k: 'band', from: 'mittel', to: 'schwer' }], [{ k: 'secMin', from: 30, to: 40 }, { k: 'secMax', from: 45, to: 60 }]]);
+  }
+
   // easy restart: every training day once, nothing cut twice
   {
     const X = (exerciseId, weightKg) => ({ exerciseId, sets: 3, repsMin: 8, repsMax: 12, weightKg });

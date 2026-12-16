@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.9, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 3.0, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -11,6 +11,7 @@ Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstage
 Beispieldateien liegen im Ordner `beispiele/`:
 
 - `plan-wiedereinstieg-2026-12.json` – Plan A und Plan B ab 6.12.2026
+- `plan-unterwegs-beispiel.json` – Training ohne Geräte: ohne Gewicht, mit Band und auf Zeit
 - `gainsfire-import-beispiel.json` – zwei Gainsfire-Trainings, umgewandelt
 
 ---
@@ -95,6 +96,7 @@ Jede Übung steht genau einmal im Katalog. Pläne und Trainings verweisen nur ü
 | `kind` | nein | `"strength"` (Kraftübung, Standard) oder `"cardio"` (Ausdauer, z. B. Laufband, siehe Abschnitt 4a) |
 | `load` | ja, außer bei `cardio` | Wie das Gewicht gemeint ist, siehe unten. Bei Ausdauer-Übungen weglassen |
 | `perSide` | nein | `true` = die Übung wird Seite für Seite gemacht, links und rechts werden getrennt erfasst (ab App 2.5, siehe unten). Nur bei Kraftübungen. Lässt du das Feld später weg, bleibt die Markierung erhalten; abschalten mit `false` |
+| `timed` | nein | `true` = Übung auf Zeit, z. B. Unterarmstütz (ab App 3.0, Abschnitt 4b). Nicht zusammen mit `perSide`. Lässt du das Feld später weg, bleibt die Markierung erhalten |
 | `stepKg` | nein | Kleinster Gewichtssprung am Gerät für die +/–-Tasten. Standard: `2.5` |
 | `aliases` | nein | Andere Namen derselben Übung, z. B. aus Gainsfire. Nur für die Zuordnung beim Import |
 | `setup` | nein | Setzt **nur Ben in der App**: seine Geräte-Einstellung als Freitext, z. B. „Sitz 4, Rückenpolster 2“. Steht bei jedem Training über der Übung. Der Fitnesscoach übernimmt das Feld aus dem letzten Export unverändert oder lässt es weg (dann bleibt der Wert in der App erhalten) |
@@ -123,6 +125,8 @@ Bei ungewöhnlichen Geräten das Modell nennen (z. B. „Hammer-Strength-Sitzmas
 |---|---|---|
 | `"total"` | Gewicht, das am Gerät oder an der Stange eingestellt ist | Beinpresse 100 kg |
 | `"perHand"` | Gewicht **einer** Kurzhantel | Bizepscurls 10 kg je Hand → `10` |
+| `"bodyweight"` | Nur Körpergewicht, kein `weightKg` (ab App 3.0, Abschnitt 4b) | Liegestütze |
+| `"band"` | Widerstandsband, kein `weightKg`, Stufe in `band` (ab App 3.0, Abschnitt 4b) | Rudern mit Band |
 | `"bodyweightPlus"` | Zusatzgewicht zum Körpergewicht, `0` = ohne | Klimmzüge +5 kg (für später vorgesehen) |
 
 Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Hanteln). Ausnahme sind Sätze mit `repsLeft` und `repsRight`, siehe unten.
@@ -180,7 +184,7 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | `defaultRestSec` | ja | Standard-Satzpause in Sekunden |
 | `endDate` | nein | Letzter Tag, an dem das Paket gilt (JJJJ-MM-TT, nicht vor `startDate`). Ab 3 Tagen vorher zeigt die App „läuft am … aus“ mit dem Knopf „Neues Paket anfordern“. Ben kann das Datum in der App setzen; eine neue Version desselben Pakets ohne `endDate` behält es |
 | `area` | nein | Bereich, in dem das Paket auf der Pläne-Seite steht, z. B. `"Gym"` oder `"Zuhause"`, höchstens 30 Zeichen. Fehlt das Feld, nimmt die App `"Gym"` bei Paketen mit Kraftübungen, sonst `"Ausdauer"`. Ben kann den Bereich in der App ändern; eine neue Version desselben Pakets (gleiche `id`) ohne `area` behält ihn |
-| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Wirkt nur im Bereich „Gym“ (bei mehreren Paketen dort der höchste Wert): Die App zeigt damit „Diese Woche: 1 von 2“ und die Serie (Wochen in Folge mit erreichtem Ziel). **Alle anderen Bereiche, z. B. Rudern zuhause, sind immer optional**: ohne Wochenziel und ohne Vorschlag. Dort nicht als Versäumnis werten |
+| `perWeek` | nein | Wochenziel: Trainings pro Woche, 1 bis 7. Standard: `2`. Wirkt nur im Bereich „Gym“; ganze Trainings im Bereich „Unterwegs“ zählen mit, siehe Abschnitt 4b (bei mehreren Paketen dort der höchste Wert): Die App zeigt damit „Diese Woche: 1 von 2“ und die Serie (Wochen in Folge mit erreichtem Ziel). **Alle anderen Bereiche, z. B. Rudern zuhause, sind immer optional**: ohne Wochenziel und ohne Vorschlag. Dort nicht als Versäumnis werten |
 | `note` | nein | Hinweis zum ganzen Plan, wird beim Import angezeigt |
 | `days` | ja | Trainingstage in der Reihenfolge, in der sie wechseln |
 
@@ -198,14 +202,16 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 |---|---|---|
 | `exerciseId` | ja | Verweis auf den Übungskatalog |
 | `sets` | ja | Anzahl Arbeitssätze |
-| `repsMin` | ja | Unteres Ende des Wiederholungsbereichs, bei `perSide` je Seite |
-| `repsMax` | ja | Oberes Ende. Feste Wiederholungszahl: `repsMin` = `repsMax` |
-| `weightKg` | ja | Zielgewicht (Bedeutung nach `load` der Übung) |
+| `repsMin` | ja, außer bei `timed` | Unteres Ende des Wiederholungsbereichs, bei `perSide` je Seite |
+| `repsMax` | ja, außer bei `timed` | Oberes Ende. Feste Wiederholungszahl: `repsMin` = `repsMax` |
+| `secMin`, `secMax` | nur bei `timed` | Haltezeit in ganzen Sekunden statt `repsMin` und `repsMax` (Abschnitt 4b) |
+| `weightKg` | ja, außer bei `bodyweight` und `band` | Zielgewicht (Bedeutung nach `load` der Übung) |
+| `band` | nein | Nur bei `"load": "band"`: Stufe oder Farbe als Text (Abschnitt 4b) |
 | `restSec` | nein | Abweichende Satzpause für diese Übung |
 | `note` | nein | Deine Notiz an Ben zu dieser Übung. Steht seit App 2.1 im Training hervorgehoben über den Sätzen, beschriftet mit „Coach:“. Nimmt Ben eine Ersatzübung, steht sie dort als „Coach zu …“ mit dem Namen der Planübung |
 | `warmup` | nein | `true` = vor dieser Übung 2 Aufwärmsätze (siehe unten). Nur bei der ersten Übung je großer Muskelgruppe |
 | `alternatives` | nein | Ersatzübungen, falls das Gerät belegt ist (siehe unten) |
-| `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan die Zielwerte dieser Übung geändert hat (`weightKg`, `repsMin`, `repsMax`, bei Ausdauer `minutes` und die Gerätewerte aus Abschnitt 4a). Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
+| `changedAt` | nein | Setzt **nur die App**: Zeitpunkt, an dem Ben oder ein neu eingespielter Plan die Zielwerte dieser Übung geändert hat (`weightKg`, `repsMin`, `repsMax`, `secMin`, `secMax`, `band`, bei Ausdauer `minutes` und die Gerätewerte aus Abschnitt 4a). Der Fitnesscoach schreibt das Feld nicht selbst, darf es aus einem Export aber unverändert übernehmen |
 
 **Aufwärmsätze** (`"warmup": true`, ab App-Version 1.5): Die App rechnet vor dem ersten Arbeitssatz zwei Aufwärmsätze aus, **50 % × 8** und **75 % × 6** des Arbeitsgewichts, gerundet auf den Gewichtssprung der Übung. Danach startet eine Pause von 60 Sekunden. Ben kann Aufwärmsätze weglassen. Sie werden getrennt gespeichert (`warmupSets`) und zählen nicht in Verlauf, Volumen und Steigerungsvorschlag. Allgemeines Aufwärmen auf Laufband oder Rad steht nicht im Plan.
 
@@ -219,8 +225,8 @@ Für Volumenberechnungen gilt: Bei `perHand` zählt das Gewicht doppelt (zwei Ha
 | Feld | Pflicht | Bedeutung |
 |---|---|---|
 | `exerciseId` | ja | Verweis auf den Übungskatalog |
-| `weightKg` | ja bei Kraftübungen | Startgewicht der Ersatzübung (Bedeutung nach ihrem `load`, Kurzhanteln also je Hand) |
-| `sets`, `repsMin`, `repsMax` | nein | Nur angeben, wenn sie von der Planübung abweichen; sonst übernimmt die App die Werte der Planübung |
+| `weightKg` | ja bei Kraftübungen mit Gewicht | Startgewicht der Ersatzübung (Bedeutung nach ihrem `load`, Kurzhanteln also je Hand) |
+| `sets`, `repsMin`, `repsMax`, `secMin`, `secMax`, `band` | nein | `band` gilt nur, wenn es beim Ersatz steht. Den Rest nur angeben, wenn sie von der Planübung abweichen; sonst übernimmt die App die Werte der Planübung |
 | `minutes` und Gerätewerte (Abschnitt 4a) | nein | Bei Ausdauer-Ersatz (z. B. Laufband → Crosstrainer). Ohne `minutes` gilt die Dauer der Planübung; Gerätewerte gelten nur, wenn sie beim Ersatz stehen |
 | `note` | nein | Notiz an Ben nur für die Ersatzübung, wird wie bei der Planübung als „Coach:“ angezeigt (ab App 2.1) |
 
@@ -262,6 +268,37 @@ Ausdauer-Übungen haben keine Sätze, Wiederholungen und Gewichte, sondern eine 
 - Ist eine Übung im Katalog `cardio`, lehnt die App einen Plan ab, der sie mit `sets`/`repsMin`/`repsMax`/`weightKg` einträgt.
 - Bereiche wie „8–10 % Steigung“ oder „20–24 Schläge pro Minute“ gehen nicht in die Zahlenfelder: Trag einen Zielwert ein (z. B. `9` oder `22`) und erklär den Bereich in `note`.
 - Das alte Behelfsformat (Laufband als 1 Satz, „Wiederholungen = Minuten“) nicht mehr verwenden.
+
+---
+
+## 4b. Training ohne Geräte (Bereich „Unterwegs“, ab App 3.0)
+
+Für Training ohne Studio, z. B. im Urlaub. Vorlage: `beispiele/plan-unterwegs-beispiel.json`. Die Übungsarten gehen auch in jedem anderen Paket, z. B. Unterarmstütz im Gym-Plan.
+
+| Art | Im Katalog | Im Plan |
+|---|---|---|
+| ohne Gewicht | `"load": "bodyweight"` | `sets`, `repsMin`, `repsMax` |
+| mit Band | `"load": "band"` | `sets`, `repsMin`, `repsMax`, `band` |
+| auf Zeit | `"load": "bodyweight", "timed": true` | `sets`, `secMin`, `secMax` |
+
+```json
+{ "id": "liegestuetze", "name": "Liegestütze", "load": "bodyweight" }
+{ "id": "rudern-band", "name": "Rudern mit Band", "load": "band" }
+{ "id": "unterarmstuetz", "name": "Unterarmstütz", "load": "bodyweight", "timed": true }
+
+{ "exerciseId": "liegestuetze", "sets": 3, "repsMin": 8, "repsMax": 15 }
+{ "exerciseId": "rudern-band", "sets": 3, "repsMin": 10, "repsMax": 15, "band": "mittel" }
+{ "exerciseId": "unterarmstuetz", "sets": 3, "secMin": 30, "secMax": 45 }
+```
+
+- **`weightKg` weglassen**, auch nicht `0` schreiben. Sonst lehnt die App den Plan ab.
+- **`band`:** kurzer Text, höchstens 20 Zeichen. Üblich sind „leicht“, „mittel“, „schwer“, eine Farbe geht auch. Ben kann im Training ein anderes Band antippen; die App merkt es sich fürs nächste Mal.
+- **Auf Zeit:** Ben startet einen Countdown mit 5 Sekunden Vorlauf. Bei 0 piept die App, hakt den Satz ab und startet die Pause. Vorbelegt ist die Zeit vom letzten Mal, beim ersten Mal `secMin`.
+- **Seitlicher Stütz** und Ähnliches auf Zeit: je Seite einen eigenen Satz planen und in `note` erklären, weil `timed` und `perSide` nicht zusammen gehen. `perSide` ohne Zeit geht normal.
+- **Steigerung:** Hat Ben in allen Zielsätzen `repsMax` oder `secMax` erreicht, zeigt die App „Ziel erreicht: Schwerere Variante? Frag den Coach.“ Die Variante legst du im nächsten Plan als eigene Übung mit eigener `id` fest.
+- **Bereich:** `"area": "Unterwegs"` setzen, genau so geschrieben. Ohne das Feld landet das Paket bei „Gym“ und will den Gym-Plan ersetzen.
+- **Wochenziel:** Ein ganzes Unterwegs-Training zählt fürs Wochenziel von „Gym“ mit, eine Kurzversion (`short`) nicht. Im Gym zählt auch die Kurzversion.
+- **Sanfter Einstieg:** Für die 10 Tage zählt nur Gym. Nach dem Urlaub bietet die App ihn also trotz Unterwegs-Trainings an.
 
 ---
 
@@ -313,7 +350,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `energy` | nein | Tagesform vor dem Training, ganze Zahl 1 bis 5 (1 = schlapp, 5 = top). Wie `soreness` |
 | `editedAt` | nein | Zeitpunkt, zu dem Ben das Training nachträglich geändert oder ergänzt hat (ab App 2.1). **Hast du ein Training mit dieser `id` schon, ersetze es durch die neue Fassung und zähle es nicht doppelt** |
 | `short` | nein | `true`, wenn Ben die Kurzversion gewählt hat: nur die ersten 4 Übungen des Tages (für Tage mit wenig Energie). Fehlende Übungen sind dann kein Auslassen |
-| `reentry` | nein | `true`, wenn Ben nach mehr als 10 Tagen ohne Krafttraining den sanften Einstieg gewählt hat (ab App 2.8): rund 85 % des letzten Gewichts und höchstens 2 Sätze je Kraftübung. Das ist Absicht und kein Leistungsabfall. Jeder Trainingstag ist nach der Pause einmal sanft, also Plan A und Plan B je beim ersten Mal (ab App 2.9). Beim nächsten Training bietet die App das Gewicht von vor der Pause wieder an |
+| `reentry` | nein | `true`, wenn Ben nach mehr als 10 Tagen ohne Gym-Training den sanften Einstieg gewählt hat (ab App 2.8): rund 85 % des letzten Gewichts und höchstens 2 Sätze je Kraftübung. Das ist Absicht und kein Leistungsabfall. Jeder Trainingstag ist nach der Pause einmal sanft, also Plan A und Plan B je beim ersten Mal (ab App 2.9). Beim nächsten Training bietet die App das Gewicht von vor der Pause wieder an |
 | `exercises` | ja | Übungen in tatsächlicher Reihenfolge |
 
 **Übung im Training** (`exercises[]`)
@@ -333,9 +370,11 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 
 | Feld | Pflicht | Bedeutung |
 |---|---|---|
-| `weightKg` | ja | Tatsächliches Gewicht (Bedeutung nach `load`) |
-| `reps` | ja | Tatsächliche Wiederholungen. Bei einseitigen Übungen die **schwächere** Seite |
+| `weightKg` | ja, außer bei `bodyweight` und `band` | Tatsächliches Gewicht (Bedeutung nach `load`) |
+| `reps` | ja, außer bei `timed` | Tatsächliche Wiederholungen. Bei einseitigen Übungen die **schwächere** Seite |
 | `repsLeft`, `repsRight` | nein | Nur bei einseitigen Übungen (`perSide`): Wiederholungen links und rechts. Immer beide zusammen, und `reps` ist der kleinere Wert, z. B. `{ "weightKg": 5, "reps": 8, "repsLeft": 10, "repsRight": 8 }`. Trainings von vor der Markierung haben nur `reps` |
+| `seconds` | nur bei `timed` | Gehaltene Zeit in Sekunden, steht anstelle von `reps` |
+| `band` | nein | Benutztes Widerstandsband, z. B. „mittel“ |
 | `effort` | nein | Wie schwer es sich angefühlt hat, siehe unten. Fehlt, wenn nicht angetippt |
 | `at` | nein | Zeitpunkt, an dem der Satz abgehakt wurde. Daraus ergeben sich die echten Pausen. Fehlt bei nachgetragenen Sätzen |
 
@@ -429,6 +468,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 **Doppelprogression** (`"progression": "double"`). Ziel: erst die Wiederholungen steigern, dann das Gewicht.
 - Hat Ben beim letzten Mal **in allen Zielsätzen `repsMax` erreicht** (bei `perSide` auf beiden Seiten), zeigt die App: „Ziel erreicht – heute +2,5 kg?“ (Sprung = `stepKg` der Übung). Ben übernimmt den Vorschlag mit einem Tipp oder ignoriert ihn.
+- Ohne Gewicht zeigt die App nur „Ziel erreicht: Schwerere Variante? Frag den Coach.“ (Abschnitt 4b).
 - Für Ausdauer-Übungen gibt es keinen Steigerungshinweis. Dauer, Steigung oder Tempo erhöht der Fitnesscoach im Plan.
 - Bewertet Ben einen Satz mit „locker“, bietet die App ab 2.1 an, die restlichen Sätze der Übung um einen Sprung (`stepKg`) zu erhöhen. Unterschiedliche Gewichte innerhalb einer Übung sind also normal.
 - Die App ändert den Plan dabei **nicht**. Das Zielgewicht im Plan bleibt, bis der Fitnesscoach oder Ben es ändert. Für die Auswertung zählen die Sätze in `sessions`.
@@ -459,7 +499,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 1. Nimm die Übungs-IDs aus dem letzten App-Export. Nur wirklich neue Übungen bekommen neue IDs.
 2. Neue Plan-`id` vergeben, `startDate` setzen, `progression` und `defaultRestSec` festlegen.
-3. In `exercises` **alle** Übungen aufführen, die der Plan verwendet, mit korrektem `load` (Kurzhanteln: `perHand`), **auch alle Ersatzübungen** aus `alternatives`. Ausdauer-Übungen mit `"kind": "cardio"` nach Abschnitt 4a. Einseitige Übungen mit `"perSide": true` nach Abschnitt 3, aber sparsam: Sie dauern fast doppelt so lange.
+3. In `exercises` **alle** Übungen aufführen, die der Plan verwendet, mit korrektem `load` (Kurzhanteln: `perHand`), **auch alle Ersatzübungen** aus `alternatives`. Ausdauer-Übungen mit `"kind": "cardio"` nach Abschnitt 4a. Übungen ohne Gewicht, mit Band oder auf Zeit nach Abschnitt 4b. Einseitige Übungen mit `"perSide": true` nach Abschnitt 3, aber sparsam: Sie dauern fast doppelt so lange.
 4. Ausgabe als ein einziger `json`-Codeblock nach Abschnitt 2, mit `"source": "fitnesscoach"`, ohne `sessions`.
 5. Kurz unter dem Codeblock erklären, was sich gegenüber dem alten Plan geändert hat. Für jede neue Übung die Bildbeschreibung nach Abschnitt 3a anhängen.
 6. **Vorgaben gehören in die Zahlenfelder, nicht in `note`.** Die App liest `note` nur als Anzeigetext. Eine Notiz wie „Woche 1–2 nur 2 Sätze“ bei `"sets": 3` führt dazu, dass die App 3 Sätze als Ziel zeigt.
@@ -487,6 +527,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - echte Pausen aus den `at`-Zeitpunkten
 - Ernährungstagebuch (`foodLog`): Muster auswerten, z. B. Regelmäßigkeit, Snacks am Abend, Eiweißquellen, Getränke. Zusätzlich Kalorien und Eiweiß pro Tag grob schätzen, immer als Spanne und klar als Schätzung gekennzeichnet (Zielrahmen laut Projektwissen). Bei unklaren Mengen eher nachfragen als raten.
 - Messungen (`measurements`): Bauchumfang ist der wichtigste Wert, Gewicht der zweite. Körperfett von der Waage schwankt stark, deshalb den Schnitt über 4 Wochen betrachten. `note` vor der Bewertung lesen
+- Übungen ohne Gewicht: Wiederholungen oder Sekunden über die Zeit, nur beim gleichen `band` vergleichen. Nicht ins Volumen einrechnen
 - Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)
 

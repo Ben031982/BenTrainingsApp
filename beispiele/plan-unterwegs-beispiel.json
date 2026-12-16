@@ -1,0 +1,40 @@
+{
+  "format": "trainingsapp",
+  "version": 1,
+  "exportedAt": "2026-12-16T10:00:00+01:00",
+  "source": "fitnesscoach",
+  "exercises": [
+    { "id": "split-kniebeuge-bulgarisch", "name": "Bulgarische Split-Kniebeuge", "load": "bodyweight", "perSide": true, "aliases": [], "note": "Hinterer Fuß auf Stuhl oder Bettkante." },
+    { "id": "liegestuetze", "name": "Liegestütze", "load": "bodyweight", "aliases": [], "note": "Körper bleibt eine gerade Linie." },
+    { "id": "rudern-band", "name": "Rudern mit Band", "load": "band", "aliases": [], "note": "Schulterblätter zusammenziehen." },
+    { "id": "glute-bridge-einbeinig", "name": "Glute Bridge einbeinig", "load": "bodyweight", "perSide": true, "aliases": [], "note": "Oben kurz halten." },
+    { "id": "bizepscurls-band", "name": "Bizepscurls mit Band", "load": "band", "aliases": [], "note": "Ellbogen bleiben am Körper." },
+    { "id": "unterarmstuetz", "name": "Unterarmstütz", "load": "bodyweight", "timed": true, "aliases": [], "note": "Bauch fest, Hüfte nicht durchhängen lassen." }
+  ],
+  "plans": [
+    {
+      "id": "plan-unterwegs-beispiel",
+      "name": "Unterwegs (Beispiel)",
+      "createdAt": "2026-12-16T10:00:00+01:00",
+      "startDate": "2026-12-16",
+      "area": "Unterwegs",
+      "progression": "double",
+      "defaultRestSec": 60,
+      "note": "Ganzkörper ohne Geräte, etwa 30 Minuten.",
+      "days": [
+        {
+          "id": "U",
+          "name": "Unterwegs",
+          "exercises": [
+            { "exerciseId": "split-kniebeuge-bulgarisch", "sets": 2, "repsMin": 8, "repsMax": 12 },
+            { "exerciseId": "liegestuetze", "sets": 3, "repsMin": 8, "repsMax": 15 },
+            { "exerciseId": "rudern-band", "sets": 3, "repsMin": 10, "repsMax": 15, "band": "mittel" },
+            { "exerciseId": "glute-bridge-einbeinig", "sets": 2, "repsMin": 10, "repsMax": 15 },
+            { "exerciseId": "bizepscurls-band", "sets": 2, "repsMin": 10, "repsMax": 15, "band": "leicht" },
+            { "exerciseId": "unterarmstuetz", "sets": 3, "secMin": 30, "secMax": 45 }
+          ]
+        }
+      ]
+    }
+  ]
+}
