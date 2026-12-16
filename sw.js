@@ -1,7 +1,7 @@
 // Service worker: serves the app shell from cache so the app works offline in the gym.
 // Bump CACHE on every release; the new version is fetched in the background and used on the next start.
 // All network requests bypass the HTTP cache (iOS kept serving old files from it), so updates arrive reliably.
-const CACHE = 'training-v30';
+const CACHE = 'training-v31';
 const SHELL = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   './js/model.js',
   './js/db.js',
   './js/timer.js',
+  './js/photos.js',
   './js/log.js',
   './icons/icon-180.png',
   './icons/icon-192.png',

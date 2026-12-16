@@ -1,11 +1,12 @@
 // User interface: views are rendered as HTML strings, events are handled by delegation (data-act).
 import * as M from './model.js';
 import * as DB from './db.js';
+import * as P from './photos.js';
 import { unlockAudio, beep, keepAwake, shortcutUrl, wakeLockSupported } from './timer.js';
 import { log, initLog, getLog, clearLog, logText, isStandalone, APP_VERSION } from './log.js';
 
 const S = {
-  exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, meta: {},
+  exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {},
   active: null,          // training in progress
   view: 'plans', sub: null,
   histTab: 'sess', open: {}, exportRange: 'new', cardioMetric: 'minutes',
@@ -21,6 +22,9 @@ const S = {
   food: { type: null, time: null, text: '' }, // quick entry; type and time stay null until picked by hand
   foodEdit: null,        // diary entry being edited: { id, draft: { type, text, date, time }, orig (JSON) }
   measEdit: null,        // measurement being added or edited: { id (null = new), draft (texts as typed), orig (JSON) }
+  photosShown: false,    // progress photos stay covered until tapped
+  photoEdit: null,       // photo being added: { view, date, found (date from the file), src (canvas), t: { x, y, z }, ghost, ghostImg }
+  cmp: null,             // photos being compared: { view, a, b } (ids; null = first and latest)
   updateReady: false,    // a new version took over in the background; reload to use it
 };
 const $app = document.getElementById('app');
@@ -303,7 +307,9 @@ function renderWeekCard(list, sess) {
   const n = M.plannedNext(S);
   const next = `<button class="nextrow" data-act="nextopen">${n ? `<span><span class="m">Nächstes Training:</span> <b>${esc(nextText(n))}</b></span><span class="m">›</span>` : '<span class="linklike small">Nächstes Training festlegen</span>'}</button>`;
   const ago = M.measureDue(S);
-  const measure = ago ? `<button class="nextrow" data-act="measurenow"><span><span class="m">Letzte Messung:</span> <b>${relDay(ago)}</b></span><span class="small acc strong">Eintragen ›</span></button>` : '';
+  const photos = M.photosDue(S);
+  const measure = photos ? `<button class="nextrow" data-act="photosnow"><span><span class="m">Heute dran:</span> <b>${ago ? 'Messen und Fotos' : 'Fotos'}</b></span><span class="small acc strong">Öffnen ›</span></button>`
+    : ago ? `<button class="nextrow" data-act="measurenow"><span><span class="m">Letzte Messung:</span> <b>${relDay(ago)}</b></span><span class="small acc strong">Eintragen ›</span></button>` : '';
   return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}${next}${measure}</section>`;
 }
 
@@ -1413,7 +1419,7 @@ const measureText = (m) => M.MEASURE_KEYS.filter((k) => m[k] != null).map((k) =>
 function renderBody() {
   const list = M.sortedMeasurements(S).reverse();
   let h = '<button class="btn p" data-act="mnew">Neue Messung</button>';
-  if (!list.length) return `${h}<div class="card empty"><b>Noch keine Messungen</b><p class="m">Einmal pro Woche reicht, am besten immer am gleichen Tag und morgens. Einzelne Werte dürfen fehlen.</p></div>`;
+  if (!list.length) return `${h}<div class="card empty"><b>Noch keine Messungen</b><p class="m">Einmal pro Woche reicht, am besten immer am gleichen Tag und morgens. Einzelne Werte dürfen fehlen.</p></div>${renderPhotosCard()}`;
   const bands = M.MEASURE_KEYS.map((k) => ({ k, pts: M.measureSeries(S, k).map((p) => ({ t: M.ms(`${p.date}T12:00:00Z`), d: p.date, v: p.value, avg: p.avg })) })).filter((b) => b.pts.length);
   const fat = bands.find((b) => b.k === 'bodyFatPct')?.pts || [];
   // the latest measurement; a value it lacks shows the last one known, with its date
@@ -1425,11 +1431,172 @@ function renderBody() {
     }).join('')}</span>${now.note ? `<span class="m small">${esc(now.note)}</span>` : ''}</button>`;
   h += `<section class="card"><svg class="bodychart" style="height:${bodyHeight(bands.map((b) => b.k))}px" data-body="${esc(JSON.stringify(bands))}" role="img" aria-label="Verlauf: ${esc(bands.map((b) => MEASURE_UI[b.k].label).join(', '))}"></svg>
     ${fat.length > 1 ? `<span class="m small">Körperfett: Punkte sind Messungen, die Linie ist der Schnitt der letzten 4 Wochen (zuletzt ${kg(fat[fat.length - 1].avg)} %).</span>` : ''}</section>`;
+  h += renderPhotosCard();
   // the chart shows the history; single values are only needed to correct one
   const older = list.slice(1);
   if (!older.length) return h;
   return `${h}<button class="linklike small m center" data-act="toggle" data-k="measOld" aria-expanded="${!!S.open.measOld}">${S.open.measOld ? 'Ältere Messungen ausblenden' : 'Ältere Messung korrigieren'}</button>
     ${S.open.measOld ? `<div class="card list">${older.map((m) => `<button class="li tap" data-act="medit" data-id="${esc(m.id)}"><span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>` : ''}`;
+}
+
+// ---------- progress photos ----------
+
+/** How to take them, from the Fitnesscoach (16.12.2026). */
+const PHOTO_TIPS = [
+  'Montag morgens, nüchtern, nach der Toilette, vor dem Training',
+  'Gleicher Ort, gleiches Licht, gleicher Abstand zum Spiegel',
+  'Entspannt stehen, Bauch nicht einziehen, Arme locker hängen',
+  'Gleiche enge Unterhose, Hosenbund unter dem Nabel',
+];
+const I_EYE = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20L20 4"/></svg>';
+const photoDate = (p) => { const d = dparts(p.date); return `${d.d}. ${MON[d.m - 1]} ${d.y}`; };
+
+/** Object URLs of the pictures on screen; dropped when the photos are covered again. */
+const photoUrls = new Map();
+function dropPhotoUrls() {
+  for (const u of photoUrls.values()) URL.revokeObjectURL(u);
+  photoUrls.clear();
+}
+/** Pictures come from the database after the page is drawn. */
+async function fillPhotos() {
+  for (const img of $app.querySelectorAll('img[data-photo]:not([src])')) {
+    const id = img.dataset.photo;
+    if (!photoUrls.has(id)) {
+      const buf = await DB.getPicture(id);
+      if (!buf) { log('warn', 'Foto ohne Bilddatei', { id }); continue; }
+      if (!S.photosShown) return;
+      if (!photoUrls.has(id)) photoUrls.set(id, URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })));
+    }
+    img.src = photoUrls.get(id);
+  }
+}
+function coverPhotos() { S.photosShown = false; dropPhotoUrls(); }
+
+/** A photo, or its cover until the photos are shown. */
+function photoTile(p, act = 'photoopen') {
+  if (!p) return '<div class="photo none"><span class="m small">noch keins</span></div>';
+  const name = `${M.PHOTO_LABEL[p.view]}, ${photoDate(p)}`;
+  if (!S.photosShown) return `<button class="photo" data-act="photosshow" aria-label="${name}, verdeckt. Fotos anzeigen">${I_EYE}</button>`;
+  const url = photoUrls.get(p.id);
+  return `<button class="photo" data-act="${act}" data-id="${esc(p.id)}" aria-label="${name}"><img data-photo="${esc(p.id)}" ${url ? `src="${url}"` : ''} alt="${name}"></button>`;
+}
+
+function renderPhotosCard() {
+  const all = M.sortedPhotos(S);
+  const add = `<button class="btn p" data-act="photoadd">Foto hinzufügen</button>`;
+  if (!all.length) return `<section class="card stackc"><b>Fotos</b><span class="m small">Alle 4 Wochen eins von vorne und eins von der Seite zeigen mehr als die Waage. Sie bleiben auf dem iPhone, der Coach sieht nur das Datum.</span>${add}</section>`;
+  const next = M.nextPhotoDate(S);
+  const unsaved = M.photosUnsaved(S, S.meta.lastPhotoBackupAt);
+  const some = M.PHOTO_VIEWS.some((v) => M.sortedPhotos(S, v).length > 1);
+  return `<section class="card stackc photos"><div class="ah"><b>Fotos</b><span class="m small">${plural(all.length, 'Foto', 'Fotos')}${S.photosShown ? '' : ' · verdeckt'}</span></div>
+    <div class="row2">${M.PHOTO_VIEWS.map((v) => { const p = M.sortedPhotos(S, v).at(-1); return `<div>${photoTile(p)}<span class="m small">${M.PHOTO_LABEL[v]}${p ? ` · ${fmtShort(p.date)}` : ''}</span></div>`; }).join('')}</div>
+    <div class="row2"><button class="btn" data-act="${S.photosShown ? 'photoshide' : 'photosshow'}">${S.photosShown ? 'Verdecken' : 'Anzeigen'}</button><button class="btn" data-act="photocmp" ${some ? '' : 'disabled'}>Vergleichen</button></div>
+    ${add}
+    <span class="m small">${M.photosDue(S) ? '<b class="acc">Neue Fotos sind dran.</b>' : `Nächste Fotos: ${fmtDay(next)}`} Sie bleiben auf dem iPhone, der Coach sieht nur das Datum.${unsaved ? `<br>${plural(unsaved, 'Foto', 'Fotos')} noch nicht gesichert. <button class="linklike acc" data-act="photobackup">Jetzt sichern</button>` : ''}</span></section>`;
+}
+
+function renderPhotoEdit() {
+  const e = S.photoEdit;
+  if (!e) { S.view = 'diary'; return renderDiary(); }
+  const pick = (label, cls) => `<label class="btn ${cls}">${label}<input type="file" accept="image/*" data-change="photofile" hidden></label>`;
+  const views = `<div class="seg">${M.PHOTO_VIEWS.map((v) => `<button class="${e.view === v ? 'on' : ''}" data-act="photoview" data-v="${v}" aria-pressed="${e.view === v}">${M.PHOTO_LABEL[v]}</button>`).join('')}</div>`;
+  if (!e.src) {
+    return `<button class="linklike acc back" data-act="photocancel">‹ Tagebuch</button>
+      <h1 class="h1s">Foto hinzufügen</h1>${views}
+      <section class="card stackc"><b>So werden die Fotos vergleichbar</b><ul class="small tips">${PHOTO_TIPS.map((t) => `<li>${t}</li>`).join('')}</ul></section>
+      ${e.busy ? '<button class="btn p" disabled>Foto wird geladen …</button>' : pick('Foto auswählen', 'p')}
+      <span class="m small center">Am besten mit der Kamera-App und Selbstauslöser aufnehmen und hier auswählen. Das Original bleibt in deiner Fotos-App.</span>`;
+  }
+  const start = ghostOf(e);
+  return `<button class="linklike acc back" data-act="photocancel">Abbrechen</button>
+    <h1 class="h1s">Foto ausrichten</h1>${views}
+    <span class="m small">Schieb und zoom, bis Schultern und Hosenbund auf den Linien liegen.</span>
+    <div class="stage" data-stage><canvas width="${P.PHOTO_W / 2}" height="${P.PHOTO_H / 2}" aria-label="Foto, mit dem Finger verschieben"></canvas>
+      <div class="gline" style="top:${P.LINES.shoulders * 100}%"><span>Schultern</span></div><div class="gline" style="top:${P.LINES.waistband * 100}%"><span>Hosenbund</span></div></div>
+    <label class="zoomrow"><span class="lbl">Zoom</span><input type="range" min="${P.ZOOM.min * 100}" max="${P.ZOOM.max * 100}" step="1" value="${Math.round(e.t.z * 100)}" data-bind="photozoom"></label>
+    ${start ? `<button class="btn" data-act="photoghost" aria-pressed="${e.ghost}">${e.ghost ? 'Startfoto ausblenden' : `Startfoto darüberlegen (${fmtShort(start.date)})`}</button>` : ''}
+    <label class="mfield"><span><b>Aufgenommen am</b><br><span class="m small">${e.found ? 'aus dem Foto übernommen' : 'steht nicht im Foto, bitte prüfen'}</span></span><input class="field" type="date" max="${M.localDate()}" data-change="photodate" value="${esc(e.date)}"></label>
+    <div class="row2">${pick('Anderes Foto', '')}<button class="btn p" data-act="photosave">Speichern</button></div>`;
+}
+/** The first photo of this view, as a template for lining up the next ones. */
+const ghostOf = (e) => M.sortedPhotos(S, e.view).find((p) => p.date !== e.date);
+
+function drawStage() {
+  const e = S.photoEdit;
+  const c = S.view === 'photoedit' && e?.src && $app.querySelector('[data-stage] canvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  P.paint(ctx, c.width, c.height, e.src, e.t);
+  if (e.ghost && e.ghostImg) {
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(e.ghostImg, 0, 0, c.width, c.height);
+    ctx.globalAlpha = 1;
+  }
+}
+/** Fingers on the photo: one moves it, two zoom it. */
+const fingers = new Map();
+function stagePoint(ev, box) { return { x: (ev.clientX - box.left) / box.width - 0.5, y: (ev.clientY - box.top) / box.height - 0.5 }; }
+function pinch() {
+  const [a, b] = [...fingers.values()];
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, (a.y - b.y) * (P.PHOTO_H / P.PHOTO_W)) };
+}
+document.addEventListener('pointerdown', (ev) => {
+  const st = ev.target.closest?.('[data-stage]');
+  if (!st) return;
+  if (ev.isPrimary) fingers.clear(); // a finger whose end got lost
+  fingers.set(ev.pointerId, stagePoint(ev, st.getBoundingClientRect()));
+  st.setPointerCapture?.(ev.pointerId);
+});
+document.addEventListener('pointermove', (ev) => {
+  const st = fingers.has(ev.pointerId) && $app.querySelector('[data-stage]');
+  const e = S.photoEdit;
+  if (!st || !e?.src) return;
+  const p = stagePoint(ev, st.getBoundingClientRect());
+  if (fingers.size === 1) {
+    const o = fingers.get(ev.pointerId);
+    e.t = P.moved(e.t, p.x - o.x, p.y - o.y);
+    fingers.set(ev.pointerId, p);
+  } else {
+    const o = pinch();
+    fingers.set(ev.pointerId, p);
+    const n = pinch();
+    e.t = P.zoomed(P.moved(e.t, n.x - o.x, n.y - o.y), e.t.z * (n.d / (o.d || 1)), n.x, n.y);
+    const z = $app.querySelector('[data-bind="photozoom"]');
+    if (z) z.value = Math.round(e.t.z * 100);
+  }
+  drawStage();
+});
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, (ev) => fingers.delete(ev.pointerId));
+
+function renderPhotoCompare() {
+  const views = M.PHOTO_VIEWS.filter((v) => M.sortedPhotos(S, v).length);
+  if (!views.length) { S.view = 'diary'; return renderDiary(); }
+  const c = S.cmp;
+  if (!views.includes(c.view)) Object.assign(c, { view: views[0], a: null, b: null });
+  const list = M.sortedPhotos(S, c.view);
+  const [a, b] = [S.photos[c.a] || list[0], S.photos[c.b] || list.at(-1)].sort((x, y) => (x.date < y.date ? -1 : 1));
+  const side = (p, k, name) => `<div>${photoTile(p)}<b>${name}</b>
+    ${list.length > 2 ? `<select class="field" data-change="photopick" data-k="${k}" aria-label="Foto ${name}">${list.map((x) => `<option value="${esc(x.id)}" ${x === p ? 'selected' : ''}>${photoDate(x)}</option>`).join('')}</select>` : `<span class="m small">${photoDate(p)}</span>`}</div>`;
+  const r = a !== b && M.comparePhotos(S, a, b);
+  const val = (v, u) => (v == null ? '–' : `${kg(v)}${u}`);
+  return `<button class="linklike acc back" data-act="photosback">‹ Tagebuch</button><h1 class="h1s">Vergleich</h1>
+    <div class="seg">${M.PHOTO_VIEWS.map((v) => `<button class="${c.view === v ? 'on' : ''}" data-act="cmpview" data-v="${v}" aria-pressed="${c.view === v}" ${views.includes(v) ? '' : 'disabled'}>${M.PHOTO_LABEL[v]}</button>`).join('')}</div>
+    <div class="row2 cmp">${side(a, 'a', a === list[0] ? 'Start' : 'Vorher')}${r ? side(b, 'b', b === list.at(-1) ? 'Neuestes' : 'Nachher') : `<div>${photoTile(null)}<span class="m small">Beim nächsten Termin siehst du hier den Vergleich.</span></div>`}</div>
+    <button class="btn" data-act="${S.photosShown ? 'photoshide' : 'photosshow'}">${S.photosShown ? 'Fotos verdecken' : 'Fotos anzeigen'}</button>
+    ${r ? `<section class="card list">${r.values.map((v) => `<div class="li"><span class="m">${MEASURE_UI[v.key].label}</span><b>${v.from == null && v.to == null ? 'nicht gemessen' : `${val(v.from, '')} → ${val(v.to, ` ${MEASURE_UI[v.key].unit}`)}`}</b></div>`).join('')}
+      <div class="li"><span class="m">Dazwischen</span><b>${r.days < 14 ? plural(r.days, 'Tag', 'Tage') : `${Math.round(r.days / 7)} Wochen`} · ${plural(r.sessions, 'Training', 'Trainings')}</b></div></section>
+      <span class="m small center">Werte von der Messung, die am nächsten am Foto liegt (höchstens 7 Tage).</span>` : ''}
+    <button class="btn" data-act="photobackup">Fotos sichern</button>`;
+}
+
+function renderPhotoOne() {
+  const p = S.photos[S.sub];
+  if (!p) { S.view = 'diary'; return renderDiary(); }
+  return `<button class="linklike acc back" data-act="photooneback">‹ Zurück</button>
+    <h1 class="h1s">${M.PHOTO_LABEL[p.view]}</h1>
+    ${photoTile(p, 'photooneback')}
+    <label class="mfield"><b>Aufgenommen am</b><input class="field" type="date" max="${M.localDate()}" data-change="photoredate" value="${esc(p.date)}"></label>
+    <button class="btn danger" data-act="photodel">Foto löschen</button>`;
 }
 
 function renderMeasEdit() {
@@ -1651,6 +1818,7 @@ function renderImportPreview() {
   const counts = (c) => [c.added ? `${c.added} neu` : '', c.replaced ? `${c.replaced} schon vorhanden (${c.replaced === 1 ? 'wird' : 'werden'} ersetzt)` : ''].filter(Boolean).join(', ');
   if (counts(pv.food)) lines.push(`Tagebuch: ${counts(pv.food)}`);
   if (counts(pv.measure)) lines.push(`Messungen: ${counts(pv.measure)}`);
+  if (counts(pv.photos)) lines.push(`Fotos: ${counts(pv.photos)}`);
   if (pv.targetChanges) lines.push(`${plural(pv.targetChanges, 'Übung', 'Übungen')} mit neuen Zielwerten, gelten ab dem nächsten Training`);
   if (pv.withHistory) lines.push(`${plural(pv.withHistory, 'Übung', 'Übungen')} mit vorhandenem Verlauf verknüpft`);
   const canArchive = d.data.plans.length && pv.otherActive.length;
@@ -1682,6 +1850,7 @@ function renderData() {
       <span class="m small">Enthält alle Pläne, Trainings, Übungen, Tagebucheinträge und Messungen. Zuletzt: ${last ? `${fmtDay(last)} (${relDay(daysAgo(M.dateOf(last)))})` : 'noch nie'}.
       Zum Wiederherstellen die Sicherung oben einfügen oder als Datei wählen.</span>
       <div class="row2"><button class="btn" data-act="backup">Sichern …</button><button class="btn" data-act="copybackup">Kopieren</button></div>
+      ${Object.keys(S.photos).length ? `<span class="m small">Deine Fotos sind darin nicht enthalten, sie bekommen eine eigene Datei. Zuletzt: ${S.meta.lastPhotoBackupAt ? fmtDay(S.meta.lastPhotoBackupAt) : 'noch nie.'}</span><button class="btn" data-act="photobackup">Fotos sichern …</button>` : ''}
     </section>`;
 }
 
@@ -1762,7 +1931,7 @@ function renderMore() {
 
 // ---------- render ----------
 
-const VIEWS = { plans: renderPlans, plandetail: renderPlanDetail, summary: renderSummary, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, diary: renderDiary, foodedit: renderFoodEdit, measedit: renderMeasEdit, exercise: renderExercise, session: renderSession, sessedit: renderSessEdit, data: renderData, more: renderMore };
+const VIEWS = { plans: renderPlans, plandetail: renderPlanDetail, summary: renderSummary, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, diary: renderDiary, foodedit: renderFoodEdit, measedit: renderMeasEdit, photoedit: renderPhotoEdit, photocmp: renderPhotoCompare, photoone: renderPhotoOne, exercise: renderExercise, session: renderSession, sessedit: renderSessEdit, data: renderData, more: renderMore };
 const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['diary', 'Tagebuch'], ['data', 'Daten'], ['more', 'Mehr']];
 
 /**
@@ -1772,6 +1941,9 @@ const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['diary', 'Tagebuch']
  */
 let pressing = false;
 let soonTimer = null;
+/** Leaving these pages covers the photos again. */
+const PHOTO_PAGES = ['diary', 'photoedit', 'photocmp', 'photoone'];
+
 function renderSoon() {
   clearTimeout(soonTimer);
   soonTimer = setTimeout(() => {
@@ -1787,6 +1959,7 @@ for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () 
 function render() {
   clearTimeout(soonTimer);
   if (S.view === 'training' && !S.active) S.view = 'plans';
+  if (S.photosShown && !PHOTO_PAGES.includes(S.view)) coverPhotos();
   let body;
   try {
     body = VIEWS[S.view]();
@@ -1794,12 +1967,14 @@ function render() {
     log('error', `Anzeige „${S.view}“ fehlgeschlagen`, { msg: e.message, stack: e.stack });
     body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="plans">Zu den Plänen</button></div>`;
   }
-  const tabView = { exercise: 'history', session: 'history', finish: 'plans', plandetail: 'plans', summary: S.sumOf?.from === 'more' ? 'more' : 'plans' }[S.view] || S.view;
+  const tabView = { photocmp: 'diary', exercise: 'history', session: 'history', finish: 'plans', plandetail: 'plans', summary: S.sumOf?.from === 'more' ? 'more' : 'plans' }[S.view] || S.view;
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
-  const tabs = ['training', 'planedit', 'sessedit', 'foodedit', 'measedit'].includes(S.view) ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
+  const tabs = ['training', 'planedit', 'sessedit', 'foodedit', 'measedit', 'photoedit', 'photoone'].includes(S.view) ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
   $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderHold()}${renderCheckin()}${renderNextSheet()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
+  drawStage();
+  fillPhotos().catch((e) => log('error', 'Foto konnte nicht geladen werden', { msg: e.message }));
 }
 
 function tick() {
@@ -1839,7 +2014,7 @@ function openCheckin(p, d, short) {
   render();
 }
 
-const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/log.js'];
+const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/photos.js', './js/log.js'];
 
 const ACT = {
   go({ v }) { if (v === 'diary') { S.day = null; S.open.measOld = false; S.food = emptyFood(S.food.text); } S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
@@ -2278,6 +2453,95 @@ const ACT = {
     askDelete('measurements', id, 'Messung löschen?', `Messung vom ${fmtShort(S.measurements[id].date)} (${measureText(S.measurements[id])}).`, 'measEdit');
   },
 
+  // diary: progress photos
+  photosshow() { S.photosShown = true; render(); },
+  photoshide() { coverPhotos(); render(); },
+  photosnow() { ACT.go({ v: 'diary' }); S.diaryTab = 'body'; render(); $app.querySelector('.photos')?.scrollIntoView({ block: 'center' }); },
+  photosback() { S.view = 'diary'; S.diaryTab = 'body'; render(); window.scrollTo(0, 0); },
+  photoadd() {
+    // after the front view comes the side view of the same day
+    const last = M.photoDays(S).at(-1);
+    const missing = last && last.date >= M.addDays(M.localDate(), -1) && M.PHOTO_VIEWS.find((v) => !last.views.includes(v));
+    S.photoEdit = { view: missing || 'front', date: missing ? last.date : M.localDate(), found: false, src: null, t: { x: 0, y: 0, z: 1 }, ghost: false, ghostImg: null, busy: false };
+    S.view = 'photoedit'; render(); window.scrollTo(0, 0);
+  },
+  photoview({ v }) { Object.assign(S.photoEdit, { view: v, ghost: false, ghostImg: null }); render(); },
+  async photoghost() {
+    const e = S.photoEdit;
+    const p = ghostOf(e);
+    if (!e.ghost && !e.ghostImg && p) e.ghostImg = await P.openImage(new Blob([await DB.getPicture(p.id)], { type: 'image/jpeg' }));
+    e.ghost = !e.ghost;
+    render();
+  },
+  photocancel() {
+    const leave = () => { S.photoEdit = null; ACT.photosback(); };
+    if (!S.photoEdit.src) return leave();
+    modal({ title: 'Foto verwerfen?', text: 'Es ist noch nicht gespeichert. Das Original bleibt in deiner Fotos-App.', buttons: [{ label: 'Verwerfen', style: 'danger', fn: leave }, { label: 'Weiter ausrichten' }] });
+  },
+  async photosave() {
+    const e = S.photoEdit;
+    if (e.saving) return;
+    if (e.date > M.localDate()) return toast('Das Datum liegt in der Zukunft');
+    const rec = { id: M.photoId(e), date: e.date, view: e.view, addedAt: M.localISO() };
+    const save = async () => {
+      e.saving = true;
+      try {
+        await DB.putPhotos([{ rec, buf: await P.makeCopy(e.src, e.t) }]);
+      } catch (x) {
+        e.saving = false;
+        log('error', 'Foto speichern fehlgeschlagen', { msg: x.message });
+        render();
+        return toast('Foto konnte nicht gespeichert werden');
+      }
+      S.photos[rec.id] = rec;
+      dropPhotoUrls();
+      log('info', 'Foto gespeichert', { id: rec.id });
+      S.photoEdit = null;
+      ACT.photosback();
+      const other = M.PHOTO_VIEWS.find((v) => !S.photos[M.photoId({ date: rec.date, view: v })]);
+      toast(`${M.PHOTO_LABEL[rec.view]} gespeichert${other ? `, „${M.PHOTO_LABEL[other]}“ fehlt noch` : ''}`);
+    };
+    if (!S.photos[rec.id]) return save();
+    modal({ title: 'Foto ersetzen?', text: `Für ${M.PHOTO_LABEL[rec.view]} gibt es am ${fmtShort(rec.date)} schon ein Foto.`, buttons: [{ label: 'Ersetzen', style: 'p', fn: save }, { label: 'Abbrechen' }] });
+  },
+  photocmp() { S.cmp = { view: M.PHOTO_VIEWS.find((v) => M.sortedPhotos(S, v).length > 1) || 'front', a: null, b: null }; S.view = 'photocmp'; render(); window.scrollTo(0, 0); },
+  cmpview({ v }) { S.cmp = { view: v, a: null, b: null }; render(); },
+  photoopen({ id }) { S.photoFrom = S.view; S.view = 'photoone'; S.sub = id; render(); window.scrollTo(0, 0); },
+  photooneback() { if (S.photoFrom === 'photocmp') { S.view = 'photocmp'; render(); window.scrollTo(0, 0); } else ACT.photosback(); },
+  photodel() {
+    const p = S.photos[S.sub];
+    modal({
+      title: 'Foto löschen?', text: `${M.PHOTO_LABEL[p.view]} vom ${photoDate(p)} wird aus der App gelöscht. Das Original in deiner Fotos-App bleibt.`,
+      buttons: [{ label: 'Löschen', style: 'danger', fn: async () => {
+        try { await DB.putPhotos([], p.id); } catch (e) { log('error', 'Foto löschen fehlgeschlagen', { msg: e.message }); return toast('Löschen fehlgeschlagen'); }
+        delete S.photos[p.id];
+        log('info', 'Foto gelöscht', { id: p.id });
+        ACT.photosback();
+      } }, { label: 'Abbrechen' }],
+    });
+  },
+  async photobackup() {
+    toast('Fotos werden zusammengestellt …');
+    const files = [];
+    for (const p of M.sortedPhotos(S)) {
+      const buf = await DB.getPicture(p.id);
+      if (buf) files.push({ date: p.date, view: p.view, data: P.toDataUrl(buf) });
+    }
+    const at = M.localISO();
+    const file = { format: 'trainingsapp', version: 1, exportedAt: at, source: 'app', photoFiles: files };
+    const mb = Math.max(0.1, files.reduce((a, f) => a + f.data.length, 0) / 1e6);
+    S.toast = null;
+    // sharing needs a fresh tap, and the size is worth knowing
+    modal({
+      title: 'Fotos sichern', text: `${plural(files.length, 'Foto', 'Fotos')}, etwa ${mb.toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB. Leg die Datei am besten in „Dateien“ ab. Sie enthält die Bilder selbst, schick sie also nicht weiter.`,
+      buttons: [{ label: 'Datei sichern …', style: 'p', fn: async () => {
+        const r = await shareJson(file, `training-fotos-${M.localDate()}.json`);
+        if (r !== 'aborted') { await setMeta('lastPhotoBackupAt', at); log('info', 'Fotos gesichert', { photos: files.length, result: r }); }
+        render();
+      } }, { label: 'Abbrechen' }],
+    });
+  },
+
   // data
   async clip() {
     try {
@@ -2311,6 +2575,14 @@ const ACT = {
     const d = S.importDraft;
     const recs = M.applyImport(S, d.data, { archiveOthers: d.archive });
     if (!(await putRecords(recs, 'Import'))) return;
+    const photos = d.data.photoFiles.map((p) => ({ rec: { id: M.photoId(p), date: p.date, view: p.view, addedAt: M.localISO() }, buf: P.fromDataUrl(p.data) }));
+    if (photos.length) {
+      const allSaved = !M.photosUnsaved(S, S.meta.lastPhotoBackupAt);
+      try { await DB.putPhotos(photos); } catch (e) { log('error', 'Fotos einspielen fehlgeschlagen', { msg: e.message }); return toast('Fotos konnten nicht gespeichert werden'); }
+      for (const { rec } of photos) S.photos[rec.id] = rec;
+      if (allSaved) await setMeta('lastPhotoBackupAt', M.localISO()); // they just came from a backup
+      dropPhotoUrls();
+    }
     log('info', 'Import', { source: d.data.source, plans: d.data.plans.map((p) => p.id), exercises: recs.exercises.length, sessions: recs.sessions.length, foodLog: recs.foodLog.length, measurements: recs.measurements.length, archived: d.archive });
     S.importDraft = null;
     S.pasteText = '';
@@ -2320,6 +2592,7 @@ const ACT = {
     if (recs.sessions.length) parts.push(plural(recs.sessions.length, 'Training', 'Trainings'));
     if (recs.foodLog.length) parts.push(plural(recs.foodLog.length, 'Tagebucheintrag', 'Tagebucheinträge'));
     if (recs.measurements.length) parts.push(plural(recs.measurements.length, 'Messung', 'Messungen'));
+    if (photos.length) parts.push(plural(photos.length, 'Foto', 'Fotos'));
     if (d.data.source === 'grafikkatalog') parts.push(plural(d.preview.images, 'Übungsbild', 'Übungsbilder'));
     if (d.data.plans.length) S.view = 'plans';
     render();
@@ -2416,12 +2689,13 @@ const ACT = {
   clearlog() { clearLog().then(() => { log('info', 'Protokoll geleert'); render(); }); },
   wipe() {
     modal({
-      title: 'Alle Daten löschen?', text: 'Pläne, Trainings, Übungen, Tagebuch, Messungen und Einstellungen werden von diesem Gerät gelöscht. Vorher sichern!',
+      title: 'Alle Daten löschen?', text: 'Pläne, Trainings, Übungen, Tagebuch, Messungen, Fotos und Einstellungen werden von diesem Gerät gelöscht. Vorher sichern!',
       buttons: [{ label: 'Weiter', style: 'danger', fn: () => modal({
         title: 'Wirklich alles löschen?', text: 'Das lässt sich nicht rückgängig machen.',
         buttons: [{ label: 'Endgültig löschen', style: 'danger', fn: async () => {
           await DB.clearAll();
-          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, meta: {}, active: null, view: 'plans' });
+          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {}, active: null, view: 'plans' });
+          dropPhotoUrls();
           keepAwake(false);
           log('warn', 'Alle Daten gelöscht');
           render();
@@ -2468,6 +2742,7 @@ function adjust(k, dir) {
 const BIND = {
   food(v) { S.food.text = v; },
   fetext(v) { S.foodEdit.draft.text = v; },
+  photozoom(v) { const e = S.photoEdit; if (e) { e.t = P.zoomed(e.t, v / 100); drawStage(); } },
   mval(v, el) { S.measEdit.draft[el.dataset.k] = v; },
   paste(v) { S.pasteText = v; },
   exnote(v) { curEx().note = v; saveActiveSoon(); },
@@ -2485,6 +2760,52 @@ const BIND = {
 const CHANGE = {
   ftime(el) { if (/^\d{2}:\d{2}$/.test(el.value)) S.food.time = el.value; renderSoon(); },
   feval(el) { if (el.value) S.foodEdit.draft[el.dataset.k] = el.value; renderSoon(); },
+  async photofile(el) {
+    const f = el.files?.[0];
+    const e = S.photoEdit;
+    if (!f || !e) return;
+    e.busy = true;
+    if (!e.src) render();
+    try {
+      const day = P.exifDate(await f.slice(0, 262144).arrayBuffer());
+      const src = await P.openImage(f);
+      if (S.photoEdit !== e) return;
+      Object.assign(e, { src, t: { x: 0, y: 0, z: 1 } });
+      e.found = !!day && day <= M.localDate();
+      if (e.found) Object.assign(e, { date: day, ghost: false, ghostImg: null });
+    } catch (x) {
+      log('warn', 'Foto nicht lesbar', { type: f.type, msg: String(x?.message || x) });
+      toast('Dieses Foto kann die App nicht öffnen');
+    }
+    e.busy = false;
+    render(); window.scrollTo(0, 0);
+  },
+  photodate(el) { if (el.value) Object.assign(S.photoEdit, { date: el.value, ghost: false, ghostImg: null }); renderSoon(); },
+  photopick(el) {
+    const c = S.cmp;
+    const list = M.sortedPhotos(S, c.view);
+    const now = [S.photos[c.a] || list[0], S.photos[c.b] || list.at(-1)].sort((x, y) => (x.date < y.date ? -1 : 1)).map((p) => p.id);
+    now[el.dataset.k === 'a' ? 0 : 1] = el.value;
+    if (now[0] === now[1]) toast('Bitte zwei verschiedene Tage wählen');
+    else [c.a, c.b] = now;
+    render();
+  },
+  async photoredate(el) {
+    const old = S.photos[S.sub];
+    if (!old || !el.value || el.value === old.date) return;
+    const rec = { ...old, date: el.value, addedAt: M.localISO() };
+    rec.id = M.photoId(rec);
+    if (rec.date > M.localDate()) { toast('Das Datum liegt in der Zukunft'); return render(); }
+    if (S.photos[rec.id]) { toast(`Am ${fmtShort(rec.date)} gibt es schon ein Foto dieser Ansicht`); return render(); }
+    try { await DB.putPhotos([{ rec, buf: await DB.getPicture(old.id) }], old.id); } catch (e) { log('error', 'Foto ändern fehlgeschlagen', { msg: e.message }); return toast('Änderung nicht gespeichert'); }
+    delete S.photos[old.id];
+    S.photos[rec.id] = rec;
+    S.sub = rec.id;
+    if (S.cmp) Object.assign(S.cmp, { a: null, b: null });
+    log('info', 'Fotodatum geändert', { id: rec.id });
+    renderSoon();
+    toast('Gespeichert');
+  },
   mdate(el) { if (el.value) S.measEdit.draft.date = el.value; renderSoon(); },
   num(el) {
     const r = curRow();
@@ -2606,6 +2927,8 @@ document.addEventListener('keydown', (ev) => {
 });
 // the app stays in memory for hours: show the right day, meal and time when coming back
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.view === 'diary' && !S.modal && !S.food.text) render(); });
+// nobody else should see the photos: covered again when the app goes to the background
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.photosShown) { coverPhotos(); if (S.view !== 'photoedit') render(); } }); // not while picking a file: the picker would lose its field
 window.addEventListener('resize', () => drawCharts());
 // no accidental zooming: iOS fires gesturestart for two fingers (double tap is off via touch-action)
 document.addEventListener('gesturestart', (ev) => ev.preventDefault());
@@ -2615,7 +2938,7 @@ document.addEventListener('gesturestart', (ev) => ev.preventDefault());
 async function boot() {
   try {
     const st = await DB.loadAll();
-    Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, foodLog: st.foodLog, measurements: st.measurements, meta: st.meta });
+    Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, foodLog: st.foodLog, measurements: st.measurements, photos: st.photos, meta: st.meta });
     initLog(st.meta.log);
     S.active = st.meta.active || null;
   } catch (e) {

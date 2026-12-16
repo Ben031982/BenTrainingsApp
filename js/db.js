@@ -1,7 +1,9 @@
 // IndexedDB storage. Everything is loaded into memory at start; every change is written through.
 const DB_NAME = 'trainingsapp';
-const DB_VERSION = 2; // 2: foodLog and measurements; missing stores are added, existing data stays
-const RECORD_STORES = ['exercises', 'plans', 'sessions', 'foodLog', 'measurements'];
+const DB_VERSION = 3; // 2: foodLog and measurements, 3: photos; missing stores are added, existing data stays
+const RECORD_STORES = ['exercises', 'plans', 'sessions', 'foodLog', 'measurements', 'photos'];
+/** The pictures themselves, by photo id: read one at a time when shown, not kept in memory. */
+const PICTURES = 'photoData';
 
 let dbPromise = null;
 
@@ -12,7 +14,7 @@ function open() {
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const s of RECORD_STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      for (const s of ['meta', PICTURES]) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
     };
     req.onsuccess = () => {
       // let a newer version of the app in another window update the database
@@ -36,7 +38,7 @@ function done(tx) {
 export async function loadAll() {
   const db = await open();
   const tx = db.transaction([...RECORD_STORES, 'meta'], 'readonly');
-  const state = { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, meta: {} };
+  const state = { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {} };
   const reads = RECORD_STORES.map((name) => new Promise((resolve, reject) => {
     const r = tx.objectStore(name).getAll();
     r.onsuccess = () => { for (const rec of r.result) state[name][rec.id] = rec; resolve(); };
@@ -73,6 +75,27 @@ export async function deleteRecord(store, id) {
   await done(tx);
 }
 
+/** Writes photos with their pictures ([{ rec, buf }]) in one transaction; remove: an id to delete along with it. */
+export async function putPhotos(list, remove = null) {
+  const db = await open();
+  const tx = db.transaction(['photos', PICTURES], 'readwrite');
+  if (remove) for (const s of ['photos', PICTURES]) tx.objectStore(s).delete(remove);
+  for (const { rec, buf } of list) {
+    tx.objectStore('photos').put(rec);
+    tx.objectStore(PICTURES).put(buf, rec.id);
+  }
+  await done(tx);
+}
+/** The JPEG of a photo (ArrayBuffer), or undefined. */
+export async function getPicture(id) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction(PICTURES, 'readonly').objectStore(PICTURES).get(id);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
 export async function setMeta(key, value) {
   const db = await open();
   const tx = db.transaction('meta', 'readwrite');
@@ -83,7 +106,7 @@ export async function setMeta(key, value) {
 
 export async function clearAll() {
   const db = await open();
-  const tx = db.transaction([...RECORD_STORES, 'meta'], 'readwrite');
-  for (const n of [...RECORD_STORES, 'meta']) tx.objectStore(n).clear();
+  const tx = db.transaction([...RECORD_STORES, PICTURES, 'meta'], 'readwrite');
+  for (const n of [...RECORD_STORES, PICTURES, 'meta']) tx.objectStore(n).clear();
   await done(tx);
 }

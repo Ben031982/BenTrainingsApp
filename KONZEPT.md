@@ -111,6 +111,15 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Bestwerte mit Band gelten nur für dasselbe Band.
 - Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
+**Neu in Version 3.1 (Fortschrittsfotos, nach Rückmeldung des Coachs, umgesetzt 16.12.2026):**
+- Tagebuch → Körper: Karte „Fotos“ mit den Ansichten Vorne und Seitlich. Die Bilder sind verdeckt, bis man sie antippt, und werden beim Verlassen der Seite oder der App wieder verdeckt.
+- Aufgenommen wird mit der Kamera-App, ausgewählt in der App. Das Original bleibt in der Fotos-App, die App speichert nur eine Kopie mit 1200 × 1600 Punkten (meist unter 200 KB).
+- Beim Hinzufügen verschieben und zoomen, bis Schultern und Hosenbund auf zwei Linien liegen; das Startfoto lässt sich durchscheinend darüberlegen. Nur so sind Spiegelfotos mit wechselndem Abstand vergleichbar.
+- Vergleich von zwei Terminen mit Bauchumfang und Gewicht. Körperfett fehlt bewusst, der Wert der Waage schwankt zu stark.
+- Alle 4 Wochen an einem Montag, zusammen mit der Mess-Erinnerung in einer Zeile.
+- Eigene Datei „Fotos sichern“, damit die normale Sicherung klein bleibt. Der Coach bekommt nur die Tage.
+- Technik: `js/photos.js` (Bild öffnen, ausrichten, verkleinern), Bilder in einem eigenen Speicherbereich, der erst beim Anzeigen gelesen wird.
+
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
 Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.

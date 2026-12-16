@@ -189,7 +189,8 @@ export function validateFile(obj, knownExerciseIds = new Set(), known = {}) {
   const sessions = list(obj.sessions, 'sessions');
   const foodLog = list(obj.foodLog, 'foodLog');
   const measurements = list(obj.measurements, 'measurements');
-  if (![exercises, plans, sessions, foodLog, measurements].some((l) => l.length)) err('Die Datei enthält weder Übungen noch Pläne, Trainings, Tagebucheinträge oder Messungen.');
+  const photoFiles = list(obj.photoFiles, 'photoFiles');
+  if (![exercises, plans, sessions, foodLog, measurements, photoFiles].some((l) => l.length)) err('Die Datei enthält weder Übungen noch Pläne, Trainings, Tagebucheinträge, Messungen oder Fotos.');
 
   const ids = new Set(knownExerciseIds);
   const seenEx = new Set();
@@ -354,7 +355,15 @@ export function validateFile(obj, knownExerciseIds = new Set(), known = {}) {
     if (m?.note != null && typeof m.note !== 'string') err(`${w}: „note“ muss Text sein.`);
   });
 
-  return { ok: errors.length === 0, errors, data: { exercises, plans, sessions, foodLog, measurements, source: obj.source } };
+  // photo backup: the pictures themselves (the coach's export only names the days, under "photos")
+  photoFiles.forEach((p, i) => {
+    const w = `Foto ${i + 1}`;
+    if (!isDate(p?.date) || addDays(p.date, 0) !== p.date) err(`${w}: „date“ muss ein gültiges Datum JJJJ-MM-TT sein.`);
+    if (!PHOTO_VIEWS.includes(p?.view)) err(`${w}: „view“ muss front oder side sein.`);
+    if (typeof p?.data !== 'string' || p.data.length > PHOTO_MAX || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p.data)) err(`${w}: das Bild fehlt oder ist beschädigt.`);
+  });
+
+  return { ok: errors.length === 0, errors, data: { exercises, plans, sessions, foodLog, measurements, photoFiles, source: obj.source } };
 }
 
 // ---------- import ----------
@@ -641,7 +650,9 @@ export function planImport(state, data) {
     const replaced = list.filter((x) => state[key]?.[x.id]).length;
     return { added: list.length - replaced, replaced };
   };
-  return { food: split('foodLog'), measure: split('measurements'), exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges, images };
+  const files = data.photoFiles || [];
+  const photosOld = files.filter((p) => state.photos?.[photoId(p)]).length;
+  return { food: split('foodLog'), measure: split('measurements'), photos: { added: files.length - photosOld, replaced: photosOld }, exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges, images };
 }
 
 /** Applies an import to the in-memory state. Returns the records to persist. */
@@ -1317,6 +1328,53 @@ export function measureSeries(state, key) {
   });
 }
 
+// ---------- progress photos ----------
+
+export const PHOTO_VIEWS = ['front', 'side'];
+export const PHOTO_LABEL = { front: 'Vorne', side: 'Seitlich' };
+/** Weeks between two photo days; the next one is always a Monday, Ben's measuring day. */
+export const PHOTO_WEEKS = 4;
+/** Longest picture accepted from a photo backup (characters); the app's own copies have about 250,000. */
+const PHOTO_MAX = 4000000;
+/** A value belongs to a photo when it was measured at most this many days before or after. */
+const PHOTO_NEAR = 7;
+
+/** One photo per day and view, so both make the id. */
+export const photoId = ({ date, view }) => `p-${date}-${view}`;
+export const sortedPhotos = (state, view = null) => Object.values(state.photos || {}).filter((p) => !view || p.view === view)
+  .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : PHOTO_VIEWS.indexOf(a.view) - PHOTO_VIEWS.indexOf(b.view)));
+/** Photo days for the coach, without the pictures: [{ date, views }]. */
+export function photoDays(state, from = null) {
+  const days = {};
+  for (const p of sortedPhotos(state)) if (!from || p.date >= from) (days[p.date] ||= []).push(p.view);
+  return Object.entries(days).map(([date, views]) => ({ date, views }));
+}
+/** The Monday closest to four weeks after the last photos; null without any photo. */
+export function nextPhotoDate(state) {
+  const last = sortedPhotos(state).at(-1);
+  if (!last) return null;
+  const d = addDays(last.date, PHOTO_WEEKS * 7);
+  const off = dayDiff(weekStart(d), d); // 0 = Monday
+  return addDays(d, off <= 3 ? -off : 7 - off);
+}
+export const photosDue = (state, today = localDate()) => { const d = nextPhotoDate(state); return !!d && today >= d; };
+/** Photos that are not in a photo backup yet. */
+export const photosUnsaved = (state, savedAt) => sortedPhotos(state).filter((p) => !savedAt || ms(p.addedAt) > ms(savedAt)).length;
+
+/** Two photos side by side: waist and weight measured around each day, time and trainings in between. */
+export function comparePhotos(state, a, b) {
+  const near = (date, key) => {
+    const gap = (m) => Math.abs(dayDiff(m.date, date));
+    const list = sortedMeasurements(state).filter((m) => m[key] != null && gap(m) <= PHOTO_NEAR).sort((x, y) => gap(x) - gap(y));
+    return list[0]?.[key] ?? null;
+  };
+  return {
+    values: ['waistCm', 'weightKg'].map((key) => ({ key, from: near(a.date, key), to: near(b.date, key) })),
+    days: dayDiff(a.date, b.date),
+    sessions: Object.values(state.sessions).filter((s) => dateOf(s.startedAt) >= a.date && dateOf(s.startedAt) < b.date).length,
+  };
+}
+
 // ---------- export ----------
 
 /** App trainings the coach has not got yet (oldest first). */
@@ -1387,5 +1445,8 @@ export function buildExport(state, opts = {}) {
   const own = (l) => (opts.full ? l : l.map((s) => (s.sharedAt ? (({ sharedAt, ...rest }) => rest)(s) : s)));
   file.sessions = own(sessions);
   if (!opts.sessionIds) { file.foodLog = own(foodLog); file.measurements = own(measurements); }
+  // the coach only learns on which days there are photos, always the whole list; the pictures stay on the phone
+  const photoList = opts.full || opts.sessionIds || opts.day ? [] : photoDays(state, opts.from);
+  if (photoList.length) file.photos = photoList;
   return file;
 }

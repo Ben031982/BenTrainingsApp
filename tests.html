@@ -15,6 +15,7 @@ body{font:15px/1.5 system-ui,sans-serif;margin:16px;background:#fff;color:#111}
 <ol id="out"></ol>
 <script type="module">
 import * as M from './js/model.js';
+import * as P from './js/photos.js';
 
 const out = document.getElementById('out');
 let pass = 0, fail = 0;
@@ -666,6 +667,63 @@ try {
     eq('Zurück: danach wieder normal', M.backHint(t, plan, hist()), null);
     const exp = M.buildExport(st, { full: true });
     eq('reentry im Export', exp.sessions.filter((s) => s.reentry).map((s) => s.id), ['b']);
+  }
+
+  // progress photos (pictures drawn here, all values made up)
+  {
+    const ph = (date, view, addedAt = `${date}T08:00:00+01:00`) => ({ id: M.photoId({ date, view }), date, view, addedAt });
+    const of = (...l) => ({ ...fresh(), foodLog: {}, measurements: {}, photos: Object.fromEntries(l.map((p) => [p.id, p])) });
+    const st = of(ph('2027-01-11', 'side'), ph('2026-12-16', 'side'), ph('2026-12-16', 'front'), ph('2027-01-11', 'front'));
+    eq('Fotos: nach Tag, vorne zuerst', M.sortedPhotos(st).map((p) => p.id), ['p-2026-12-16-front', 'p-2026-12-16-side', 'p-2027-01-11-front', 'p-2027-01-11-side']);
+    const nextOf = (d) => M.nextPhotoDate(of(ph(d, 'front')));
+    eq('Nächste Fotos: Montag, der 4 Wochen am nächsten liegt', ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-20', '2027-01-11'].map(nextOf), ['2027-01-11', '2027-01-11', '2027-01-18', '2027-01-18', '2027-02-08']);
+    eq('Nächste Fotos: ohne Foto keine Erinnerung', [M.nextPhotoDate(of()), M.photosDue(of(), '2027-05-01'), M.photosDue({ ...fresh() }, '2027-05-01')], [null, false, false]);
+    const one = of(ph('2026-12-16', 'front'));
+    eq('Fotos sind ab dem Montag dran', ['2027-01-10', '2027-01-11', '2027-01-13'].map((d) => M.photosDue(one, d)), [false, true, true]);
+    eq('Fotos: noch nicht gesichert', [M.photosUnsaved(st, null), M.photosUnsaved(st, '2026-12-20T10:00:00+01:00'), M.photosUnsaved(st, '2027-01-12T10:00:00+01:00')], [4, 2, 0]);
+
+    for (const [date, v] of [['2026-12-14', { waistCm: 91, weightKg: 80 }], ['2026-12-20', { weightKg: 81 }], ['2027-01-11', { waistCm: 89 }], ['2027-01-19', { weightKg: 78 }]]) st.measurements[date] = { id: date, date, ...v };
+    st.sessions = Object.fromEntries(['2026-12-15', '2026-12-18', '2026-12-22', '2027-01-11'].map((d) => [d, { id: d, source: 'app', dayName: 'A', startedAt: `${d}T18:00:00+01:00`, exercises: [] }]));
+    eq('Vergleich: nächste Messung bis 7 Tage, Zeit und Trainings dazwischen', M.comparePhotos(st, st.photos['p-2026-12-16-front'], st.photos['p-2027-01-11-front']),
+      { values: [{ key: 'waistCm', from: 91, to: 89 }, { key: 'weightKg', from: 80, to: null }], days: 26, sessions: 2 });
+
+    const days = [{ date: '2026-12-16', views: ['front', 'side'] }, { date: '2027-01-11', views: ['front', 'side'] }];
+    eq('Export: nur Tage und Ansichten', [M.buildExport(st, { unshared: true }).photos, M.buildExport(st, { from: '2027-01-01' }).photos], [days, [days[1]]]);
+    eq('Export: nicht bei einzelnem Training, Tag oder in der Sicherung', [{ sessionIds: ['2026-12-15'] }, { day: '2026-12-16' }, { full: true }].map((o) => 'photos' in M.buildExport(st, o)), [false, false, false]);
+    eq('Fotos allein sind nichts Neues zum Senden', [M.newsCount(one), M.hasNews(M.buildExport(one, { unshared: true }))], [0, false]);
+    yes('Datei mit Fototagen lässt sich einspielen', M.validateFile(M.buildExport(st)).ok, M.validateFile(M.buildExport(st)).errors.join(' | '));
+
+    const src = document.createElement('canvas');
+    src.width = 600; src.height = 400;
+    const cx = src.getContext('2d'); cx.fillStyle = '#00f'; cx.fillRect(0, 0, 600, 400); cx.fillStyle = '#f00'; cx.fillRect(280, 180, 40, 40);
+    const buf = await P.makeCopy(src, { x: 0, y: 0, z: 1 });
+    const img = await P.openImage(new Blob([buf], { type: 'image/jpeg' }));
+    const at = (x, y) => [...img.getContext('2d').getImageData(x, y, 1, 1).data].slice(0, 3).map((v) => (v > 200 ? 1 : 0)).join('');
+    eq('Kopie: Größe und Mitte stimmen', [img.width, img.height, at(600, 800), at(100, 100)], [P.PHOTO_W, P.PHOTO_H, '100', '001']);
+    const url = P.toDataUrl(buf);
+    eq('Fotosicherung: Bild bleibt gleich', [P.fromDataUrl(url).byteLength, P.toDataUrl(P.fromDataUrl(url)) === url], [buf.byteLength, true]);
+    const file = (p) => M.validateFile({ format: 'trainingsapp', version: 1, source: 'app', photoFiles: [{ date: '2026-12-16', view: 'front', data: url, ...p }] });
+    yes('Fotosicherung ist gültig', file({}).ok, file({}).errors.join(' | '));
+    eq('Fotosicherung: falsche Angaben werden abgelehnt', [file({ view: 'back' }).ok, file({ date: '2026-02-30' }).ok, file({ data: 'data:image/svg+xml;base64,AAAA' }).ok, file({ data: undefined }).ok], [false, false, false, false]);
+    eq('Fotosicherung: Vorschau zählt neu und ersetzt', [M.planImport(st, file({}).data).photos, M.planImport(of(), file({}).data).photos], [{ added: 0, replaced: 1 }, { added: 1, replaced: 0 }]);
+
+    const t = P.zoomed({ x: 0.1, y: 0, z: 1 }, 2, 0.1, 0.2);
+    eq('Zoomen: der Punkt unter den Fingern bleibt stehen', [t.z, +t.x.toFixed(3), +t.y.toFixed(3)], [2, 0.1, -0.2]);
+    eq('Zoomen und Schieben haben Grenzen', [P.zoomed(t, 99).z, P.zoomed(t, 0).z, P.moved({ x: 0, y: 0, z: 1 }, 5, -5)], [P.ZOOM.max, P.ZOOM.min, { x: 0.7, y: -0.7, z: 1 }]);
+
+    // a JPEG header with nothing but the date taken, in both byte orders
+    const exif = (le) => {
+      const v = new DataView(new ArrayBuffer(90));
+      v.setUint16(0, 0xffd8); v.setUint16(2, 0xffe1); v.setUint16(4, 80); v.setUint32(6, 0x45786966);
+      const o = 12; // start of the TIFF part
+      v.setUint16(o, le ? 0x4949 : 0x4d4d); v.setUint16(o + 2, 42, le); v.setUint32(o + 4, 8, le);
+      const dir = (p, tag, val) => { v.setUint16(p, 1, le); v.setUint16(p + 2, tag, le); v.setUint16(p + 4, 4, le); v.setUint32(p + 6, 1, le); v.setUint32(p + 10, val, le); };
+      dir(o + 8, 0x8769, 26); dir(o + 26, 0x9003, 44);
+      [...'2026:12:16 07:30:00'].forEach((c, i) => v.setUint8(o + 44 + i, c.charCodeAt(0)));
+      return v.buffer;
+    };
+    eq('Aufnahmetag aus dem Foto', [P.exifDate(exif(true)), P.exifDate(exif(false))], ['2026-12-16', '2026-12-16']);
+    eq('Aufnahmetag: fehlt oder kaputt', [P.exifDate(buf), P.exifDate(new ArrayBuffer(3)), P.exifDate(exif(true).slice(0, 40))], [null, null, null]);
   }
 
   // training without machines: no weight, resistance band, timed exercises

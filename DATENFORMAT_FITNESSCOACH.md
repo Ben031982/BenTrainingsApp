@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 3.0, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 3.1, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -62,6 +62,7 @@ Alle Dateien haben denselben Rahmen. Je nach Zweck sind nur einige Abschnitte ge
 | `sessions` | nein | Absolvierte Trainings, siehe Abschnitt 5 |
 | `foodLog` | nein | Ernährungstagebuch, siehe Abschnitt 5a |
 | `measurements` | nein | Körpermessungen, siehe Abschnitt 5b |
+| `photos` | nein | Tage mit Fortschrittsfotos, ohne Bilder, siehe Abschnitt 5c (nur in App-Exporten) |
 
 Wofür welche Abschnitte gebraucht werden:
 
@@ -449,6 +450,25 @@ Etwa einmal pro Woche, höchstens eine Messung pro Tag. Einzelne Werte dürfen f
 
 Die App zeigt Bauchumfang und Gewicht als Kurven, Körperfett als Punkte mit dem Schnitt der letzten 4 Wochen als Linie. Der Schnitt steht nicht im Export.
 
+## 5c. `photos` – Tage mit Fortschrittsfotos (ab App 3.1)
+
+```json
+"photos": [
+  { "date": "2027-01-11", "views": ["front", "side"] }
+]
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `date` | Tag der Aufnahme, `JJJJ-MM-TT` |
+| `views` | Welche Ansichten es gibt: `"front"` (vorne), `"side"` (seitlich) |
+
+- **Nur die Tage, nie die Bilder.** Die Fotos bleiben auf Bens iPhone. Frag nicht nach ihnen; ob Ben dir eins zeigt, entscheidet er selbst.
+- Die Liste ist bei jedem Senden vollständig, es gibt also keine `id` und kein `sharedAt`. Wählt Ben einen Zeitraum, stehen nur dessen Tage darin. Fehlt `photos`, gibt es keine Fotos.
+- **Abstand:** Die App erinnert alle 4 Wochen, immer an einem Montag, zusammen mit der Erinnerung ans Messen. Liegt der Termin nicht auf einem Montag, nimmt sie den nächstgelegenen.
+- **Vergleich in der App:** Startfoto und neuestes Foto nebeneinander, darunter Bauchumfang und Gewicht aus der Messung, die am nächsten am Foto liegt (höchstens 7 Tage davor oder danach). Am besten misst Ben also am Fototag.
+- Beim Import beachtet die App `photos` nicht. Lass den Abschnitt in deinen Dateien weg.
+
 ---
 
 ## 6. Wie die App die Daten nutzt
@@ -489,6 +509,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
 - **Tagebucheinträge und Messungen** (`foodLog`, `measurements`) mit einer `id`, die es schon gibt, **ersetzen** den vorhandenen Eintrag vollständig: Felder, die in der neuen Fassung fehlen, sind danach weg. Gib also immer den ganzen Eintrag aus. Die Vorschau zeigt, wie viele neu sind und wie viele ersetzt werden. Einträge löschen kann nur Ben in der App.
 - Eine Datei darf auch nur `foodLog` oder `measurements` enthalten.
+- **Fotosicherung:** Die App legt Fotos in einer eigenen Datei mit `photoFiles` ab. Sie ist nur für Ben zum Wiederherstellen gedacht und kommt nie zum Fitnesscoach.
 - Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
 
 ---
@@ -527,6 +548,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - echte Pausen aus den `at`-Zeitpunkten
 - Ernährungstagebuch (`foodLog`): Muster auswerten, z. B. Regelmäßigkeit, Snacks am Abend, Eiweißquellen, Getränke. Zusätzlich Kalorien und Eiweiß pro Tag grob schätzen, immer als Spanne und klar als Schätzung gekennzeichnet (Zielrahmen laut Projektwissen). Bei unklaren Mengen eher nachfragen als raten.
 - Messungen (`measurements`): Bauchumfang ist der wichtigste Wert, Gewicht der zweite. Körperfett von der Waage schwankt stark, deshalb den Schnitt über 4 Wochen betrachten. `note` vor der Bewertung lesen
+- Fototage (`photos`): Gibt es zwei Termine, schlag Ben vor, den Vergleich in der App anzusehen und dir in Worten zu sagen, was ihm auffällt
 - Übungen ohne Gewicht: Wiederholungen oder Sekunden über die Zeit, nur beim gleichen `band` vergleichen. Nicht ins Volumen einrechnen
 - Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)
