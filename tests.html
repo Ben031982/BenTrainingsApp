@@ -631,6 +631,40 @@ try {
     eq('Messen: ohne Messung keine Erinnerung', M.measureDue({}, '2026-12-21'), 0);
   }
 
+  // easy restart after a break
+  {
+    const X = (exerciseId, weightKg, more = {}) => ({ exerciseId, sets: 3, repsMin: 8, repsMax: 12, weightKg, ...more });
+    const plan = { id: 'p', name: 'P', status: 'active', startDate: '2026-11-01', progression: 'double', days: [
+      { id: 'A', name: 'A', exercises: [X('presse', 100), X('zug', 45)] }, { id: 'L', name: 'L', exercises: [{ exerciseId: 'band', minutes: 20 }] }] };
+    const S1 = (id, day, kg, more = {}) => ({ id, source: 'app', dayName: 'A', startedAt: `${day}T18:00:00+01:00`, exercises: [{ exerciseId: 'presse', name: 'Presse', sets: [{ weightKg: kg, reps: 12 }, { weightKg: kg, reps: 12 }, { weightKg: kg, reps: 12 }], note: '' }], ...more });
+    const st = fresh();
+    st.plans.p = plan;
+    eq('Sanft: ohne Training kein Angebot', M.easeOffer(st, plan, 'A', '2026-12-16'), null);
+    st.sessions.a = S1('a', '2026-12-01', 110);
+    eq('Sanft: 10 Tage, kein Angebot', M.easeOffer(st, plan, 'A', '2026-12-11'), null);
+    eq('Sanft: ab 11 Tagen', M.easeOffer(st, plan, 'A', '2026-12-12')?.days, 11);
+    eq('Sanft: nicht bei reinem Ausdauertag', M.easeOffer(st, plan, 'L', '2026-12-12'), null);
+    eq('Sanft: nicht bei neuerem Paket', M.easeOffer(st, { ...plan, startDate: '2026-12-10' }, 'A', '2026-12-12'), null);
+    const changed = { ...plan, days: [{ id: 'A', name: 'A', exercises: [X('presse', 90, { changedAt: '2026-12-08T10:00:00+01:00' })] }] };
+    eq('Sanft: nicht, wenn die Zielwerte neu sind', M.easeOffer(st, changed, 'A', '2026-12-12'), null);
+    st.sessions.c = { ...S1('c', '2026-12-09', 0), exercises: [{ exerciseId: 'band', name: 'Band', sets: [{ minutes: 20 }], note: '' }] };
+    eq('Sanft: Ausdauer zählt nicht als Krafttraining', M.easeOffer(st, plan, 'A', '2026-12-12')?.days, 11);
+    eq('Sanft: Gewichte, die das Gerät hat', [[100, 2.5], [31, 5], [10, 2], [5, 5], [2.5, 2.5], [0, 2.5]].map(([w, s]) => M.easeWeight(w, s)), [85, 26, 8, 5, 2.5, 0]);
+    const full = M.prefillSets(plan.days[0].exercises[0], plan, M.exerciseHistory(M.sortedSessions(st), 'presse'));
+    eq('Sanft: 2 Sätze, 85 % vom letzten Gewicht', M.easeRows(full, 2.5).map((r) => r.weightKg), [92.5, 92.5]);
+
+    const t = plan.days[0].exercises[0];
+    const hist = () => M.exerciseHistory(M.sortedSessions(st), 'presse');
+    eq('Zurück: ohne sanften Einstieg nichts', M.backHint(t, plan, hist()), null);
+    st.sessions.b = S1('b', '2026-12-12', 92.5, { reentry: true });
+    eq('Zurück: Gewicht von vor der Pause', M.backHint(t, plan, hist()), { fromKg: 92.5, toKg: 110, reps: 8, repsMax: 12, back: true });
+    eq('Zurück: nicht bei neuerem Paket', M.backHint(t, { ...plan, startDate: '2026-12-10' }, hist()), null);
+    st.sessions.d = S1('d', '2026-12-15', 110);
+    eq('Zurück: danach wieder normal', M.backHint(t, plan, hist()), null);
+    const exp = M.buildExport(st, { full: true });
+    eq('reentry im Export', exp.sessions.filter((s) => s.reentry).map((s) => s.id), ['b']);
+  }
+
   // import preview: what a plan changes; last note
   {
     const X = (exerciseId, weightKg, more = {}) => ({ exerciseId, sets: 2, repsMin: 8, repsMax: 12, weightKg, ...more });

@@ -91,6 +91,12 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Die eigene Notiz vom letzten Mal steht mit Datum über den Sätzen der Übung, auch wenn die Übung mit Grund ausgelassen wurde. Beim nächsten Mal ohne Notiz verschwindet sie; was dauerhaft gilt, gehört in die Geräte-Einstellung.
 - Der Plan-Import zeigt vor dem Übernehmen jede Änderung als „100 → 105 kg“. Ein neues Paket wird mit dem aktiven desselben Bereichs verglichen, weil es dieses meist ablöst. „Zuletzt trainiert mit …“ steht dabei, wenn Ben im Training schon ein anderes Gewicht genommen hat.
 
+**Neu in Version 2.8 (Wiedereinstiegs-Hilfe, umgesetzt 16.12.2026):**
+- Nach mehr als 10 Tagen ohne Krafttraining fragt die App beim Start: „Sanft einsteigen“ (85 % Gewicht, 2 Sätze) oder „Normal“. Ohne Auswahl startet sie normal.
+- Kein Angebot, wenn das Paket erst nach dem letzten Training beginnt oder die Zielwerte in der Pause geändert wurden: Diese Gewichte sind schon für danach gedacht.
+- Gerechnet wird in ganzen Schritten vom letzten Gewicht aus (31 → 26 kg bei 5-kg-Schritten), damit es das Gewicht am Gerät gibt.
+- Beim nächsten Training bietet die App das Gewicht von vor der Pause an. Das sanfte Training zählt fürs Wochenziel und trägt im Export `reentry`.
+
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
 Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.

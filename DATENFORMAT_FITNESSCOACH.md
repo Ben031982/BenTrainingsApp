@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.7, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 2.8, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -313,6 +313,7 @@ Ein Training ist ein abgeschlossener Besuch im Studio. Die App schreibt nur **ta
 | `energy` | nein | Tagesform vor dem Training, ganze Zahl 1 bis 5 (1 = schlapp, 5 = top). Wie `soreness` |
 | `editedAt` | nein | Zeitpunkt, zu dem Ben das Training nachträglich geändert oder ergänzt hat (ab App 2.1). **Hast du ein Training mit dieser `id` schon, ersetze es durch die neue Fassung und zähle es nicht doppelt** |
 | `short` | nein | `true`, wenn Ben die Kurzversion gewählt hat: nur die ersten 4 Übungen des Tages (für Tage mit wenig Energie). Fehlende Übungen sind dann kein Auslassen |
+| `reentry` | nein | `true`, wenn Ben nach mehr als 10 Tagen ohne Krafttraining den sanften Einstieg gewählt hat (ab App 2.8): rund 85 % des letzten Gewichts und höchstens 2 Sätze je Kraftübung. Das ist Absicht und kein Leistungsabfall. Beim nächsten Training bietet die App das Gewicht von vor der Pause wieder an |
 | `exercises` | ja | Übungen in tatsächlicher Reihenfolge |
 
 **Übung im Training** (`exercises[]`)
@@ -481,7 +482,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2, bei `perSide` nach Abschnitt 3) und je Woche
 - einseitige Übungen (`repsLeft`, `repsRight`): Hängt eine Seite über mehrere Trainings zurück, oder war es nur ein einzelner Satz?
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
-- Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`, nur für Gym), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
+- Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`, nur für Gym), Kurzversionen (`short`), sanfte Einstiege nach Pausen (`reentry`, nicht als Rückschritt werten), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
 - Muskelkater (`soreness`) und Tagesform (`energy`): Hängen schwache Trainings mit hohem Muskelkater oder schlechter Tagesform zusammen? Fehlen die Felder, hat Ben die Abfrage übersprungen; nicht nachfragen
 - echte Pausen aus den `at`-Zeitpunkten
 - Ernährungstagebuch (`foodLog`): Muster auswerten, z. B. Regelmäßigkeit, Snacks am Abend, Eiweißquellen, Getränke. Zusätzlich Kalorien und Eiweiß pro Tag grob schätzen, immer als Spanne und klar als Schätzung gekennzeichnet (Zielrahmen laut Projektwissen). Bei unklaren Mengen eher nachfragen als raten.

@@ -282,6 +282,8 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 /* quick check before a training */
 .checkin { gap: 16px; }
 .cirow { display: grid; gap: 8px; }
+.btn.ease { display: grid; gap: 2px; justify-items: center; padding: 10px 8px; }
+.btn.ease.on { background: var(--ink); color: #111316; }
 .ciscale { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 4px; }
 .ci { height: 44px; border-radius: 10px; background: #2a2e35; font-weight: 600; font-size: 16px; text-align: center; }
 .ci.on { background: var(--acc); color: #1a0d05; }

@@ -254,6 +254,7 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (!['app', 'gainsfire'].includes(s?.source)) err(`${w}: „source“ muss app oder gainsfire sein.`);
     if (!isTs(s?.startedAt)) err(`${w}: „startedAt“ ist kein gültiger Zeitpunkt.`);
     if (s?.endedAt != null && !isTs(s.endedAt)) err(`${w}: „endedAt“ ist kein gültiger Zeitpunkt.`);
+    if (s?.reentry != null && typeof s.reentry !== 'boolean') err(`${w}: „reentry“ muss true oder false sein.`);
     if (s?.soreness != null && !(isInt(s.soreness) && s.soreness >= 0 && s.soreness <= 10)) err(`${w}: „soreness“ muss eine ganze Zahl von 0 bis 10 sein.`);
     if (s?.energy != null && !(isInt(s.energy) && s.energy >= 1 && s.energy <= 5)) err(`${w}: „energy“ muss eine ganze Zahl von 1 bis 5 sein.`);
     if (s?.sharedAt != null && !isTs(s.sharedAt)) err(`${w}: „sharedAt“ ist kein gültiger Zeitpunkt.`);
@@ -824,6 +825,41 @@ export function prefillSets(target, plan, hist, perSide = false) {
 }
 
 /** Double progression: all target sets reached repsMax last time → suggest +step. */
+/** Easy restart after a break (the coach's rule): more than 10 days without strength training, 85 % of the weight, 2 sets. */
+export const EASE = { days: 10, factor: 0.85, sets: 2 };
+/**
+ * Offer for this plan day, or null. Not for a package that starts after the last training: its weights are
+ * made for the time after the break, cutting them again would be too little.
+ */
+export function easeOffer(state, plan, dayId, today = localDate()) {
+  const last = sortedSessions(state).find((s) => s.exercises.some((x) => strengthSets(x.sets)));
+  if (!last) return null;
+  const days = dayDiff(dateOf(last.startedAt), today);
+  if (days <= EASE.days || plan.startDate > dateOf(last.startedAt)) return null;
+  const day = plan.days.find((d) => d.id === dayId);
+  if (!day?.exercises.some((x) => !isCardio(x) && easeApplies(x, last.startedAt))) return null;
+  return { days, lastAt: last.startedAt };
+}
+/** A target changed during the break is already meant for now. */
+export const easeApplies = (target, lastAt) => !(target.changedAt && ms(target.changedAt) > ms(lastAt));
+/** About 85 % in whole steps from the weight itself, so it stays one the machine has (31 kg → 26 kg). */
+export function easeWeight(weightKg, step = DEFAULT_STEP) {
+  const steps = Math.round((weightKg * (1 - EASE.factor)) / step);
+  const w = roundKg(weightKg - steps * step);
+  return w > 0 ? w : weightKg;
+}
+export const easeRows = (rows, step) => rows.slice(0, EASE.sets).map((r) => ({ ...r, weightKg: easeWeight(r.weightKg, step) }));
+/** After an easy restart: the weight from before the break, offered at the next training. */
+export function backHint(target, plan, hist) {
+  if (isCardio(target)) return null;
+  const top = (h) => Math.max(...h.entry.sets.filter((s) => !isCardio(s)).map((s) => s.weightKg));
+  const last = sincePlanStart(plan, hist, target);
+  if (!last?.session.reentry) return null;
+  const before = sincePlanStart(plan, hist.filter((h) => !h.session.reentry), target);
+  if (!before || !(top(before) > top(last))) return null;
+  return { fromKg: top(last), toKg: top(before), reps: target.repsMin, repsMax: target.repsMax, back: true };
+}
+
 export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
   if (plan.progression !== 'double' || isCardio(target)) return null;
   const since = sincePlanStart(plan, hist, target);
@@ -938,6 +974,7 @@ export function finishSession(active, endedAt = localISO()) {
     endedAt,
     note: active.note || '',
     ...(active.short ? { short: true } : {}),
+    ...(active.ease ? { reentry: true } : {}),
     ...(active.soreness != null ? { soreness: active.soreness } : {}),
     ...(active.energy != null ? { energy: active.energy } : {}),
     exercises: active.exercises
@@ -1022,7 +1059,7 @@ export function sessionSummary(session, previousSessionsDesc) {
     sets += strengthSets(x.sets);
     hard += x.sets.filter((s) => s.effort === 'hard').length;
     if (!x.sets.length || x.sets.some(isCardio)) continue;
-    const prev = exerciseHistory(previousSessionsDesc.filter((s) => s.id !== session.id && ms(s.startedAt) < ms(session.startedAt)), x.exerciseId)[0];
+    const prev = exerciseHistory(previousSessionsDesc.filter((s) => s.id !== session.id && !s.reentry && ms(s.startedAt) < ms(session.startedAt)), x.exerciseId)[0];
     if (!prev || prev.entry.sets.some(isCardio)) continue;
     const before = Math.max(...prev.entry.sets.map((s) => s.weightKg));
     const now = Math.max(...x.sets.map((s) => s.weightKg));

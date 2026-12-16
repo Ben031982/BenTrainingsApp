@@ -228,12 +228,16 @@ function renderCheckin() {
   if (!c) return '';
   const day = S.plans[c.p]?.days.find((q) => q.id === c.d);
   if (!day) return '';
+  const pause = c.offer ? `<div class="cirow"><div class="ah"><b>${c.offer.days} Tage ohne Krafttraining</b></div>
+      <div class="row2"><button class="btn ease ${c.ease === true ? 'on' : ''}" data-act="ciease" data-v="1" aria-pressed="${c.ease === true}"><b>Sanft einsteigen</b><span class="small">${Math.round(M.EASE.factor * 100)} % Gewicht, ${M.EASE.sets} Sätze</span></button>
+      <button class="btn ease ${c.ease === false ? 'on' : ''}" data-act="ciease" data-v="" aria-pressed="${c.ease === false}"><b>Normal</b><span class="small">wie zuletzt</span></button></div></div>` : '';
+  const answered = CHECKIN.some((q) => c[q.k] != null);
   return `<div class="dim" data-act="cicancel"></div><div class="sheet checkin" role="dialog" aria-modal="true" aria-label="Kurzabfrage vor dem Training">
     <div class="ah"><b>${esc(day.name)}${c.short ? ' · Kurz' : ''}</b><button class="linklike small" data-act="cicancel">Abbrechen</button></div>
-    ${CHECKIN.map((q) => `<div class="cirow"><div class="ah"><b>${q.label}</b><span class="m small">${q.lo} · ${q.hi}</span></div>
+    ${pause}${CHECKIN.map((q) => `<div class="cirow"><div class="ah"><b>${q.label}</b><span class="m small">${q.lo} · ${q.hi}</span></div>
       <div class="ciscale" style="--n:${q.to - q.from + 1}">${Array.from({ length: q.to - q.from + 1 }, (_, i) => q.from + i)
         .map((n) => `<button class="ci ${c[q.k] === n ? 'on' : ''}" data-act="ci" data-k="${q.k}" data-v="${n}" aria-label="${q.label} ${n}" aria-pressed="${c[q.k] === n}">${n}</button>`).join('')}</div></div>`).join('')}
-    <button class="btn" data-act="ciskip">${CHECKIN.some((q) => c[q.k] != null) ? 'Starten' : 'Ohne Angabe starten'}</button>
+    <button class="btn" data-act="ciskip">${c.ease ? 'Sanft starten' : c.offer ? 'Normal starten' : answered ? 'Starten' : 'Ohne Angabe starten'}</button>
   </div>`;
 }
 const checkinText = (s) => [s.soreness != null ? `Muskelkater ${s.soreness}` : '', s.energy != null ? `Tagesform ${s.energy}` : ''].filter(Boolean).join(' · ');
@@ -548,6 +552,21 @@ function effortRow(i, r, no = i + 1) {
 const doneFoot = (i, r, no) => `${r.warm ? '' : effortRow(i, r, no)}<button class="btn" data-act="seldone">Fertig</button>`;
 
 /** After a set rated "locker": one tap adds weight to all remaining sets. */
+/** "heute 26 statt 31 kg, 2 statt 3 Sätze" */
+function easeText(x) {
+  const own = x.orig.filter((r) => !r.warm);
+  const now = Math.max(...own.map((r) => r.weightKg));
+  const parts = [];
+  if (now !== x.ease.fromKg) parts.push(`${kg(now)} statt ${kg(x.ease.fromKg)} kg`);
+  if (own.length !== x.ease.sets) parts.push(`${own.length} statt ${x.ease.sets} Sätze`);
+  return parts.length ? `heute ${parts.join(', ')}` : 'wie zuletzt, leichter geht es hier nicht';
+}
+/** Target of an exercise as it is meant today: lighter in an easy restart. */
+function todayTarget(x) {
+  if (!x.ease) return x.target;
+  const own = x.orig.filter((r) => !r.warm);
+  return { ...x.target, sets: own.length, weightKg: Math.max(...own.map((r) => r.weightKg)) };
+}
 function raiseLine(x) {
   const o = M.raiseOffer(x.rows, x.sel, stepFor(x.exerciseId));
   return o ? `<div class="hint"><span class="small"><b>War locker.</b> Ab jetzt ${kg(o.toKg)} statt ${kg(o.fromKg)} kg?</span><button class="chip on" data-act="raise">Übernehmen</button></div>` : '';
@@ -579,7 +598,7 @@ function renderTraining() {
   const done = x.rows.filter((r) => r.done && !r.warm).length;
   const anyDone = x.rows.some((r) => r.done);
   const complete = exDone(x);
-  let h = `<header class="ah top"><span><b>${esc(a.dayName)}</b>${a.short ? ' <span class="m">kurz</span>' : ''} <span class="m">· <span data-elapsed>${fmtDur((Date.now() - M.ms(a.startedAt)) / 1000)}</span></span></span>
+  let h = `<header class="ah top"><span><b>${esc(a.dayName)}</b>${a.short ? ' <span class="m">kurz</span>' : ''}${a.ease ? ' <span class="m">sanft</span>' : ''} <span class="m">· <span data-elapsed>${fmtDur((Date.now() - M.ms(a.startedAt)) / 1000)}</span></span></span>
     <button class="linklike acc strong" data-act="end">Beenden</button></header>`;
   h += `<div class="prog">${a.exercises.map((e, i) => `<button aria-label="${esc(e.name)}" data-act="jump" data-i="${i}" class="${i === a.cur ? 'a' : exDone(e) ? 'd' : e.skipped ? 's' : ''}"></button>`).join('')}</div>`;
   h += `<div class="extitle"><div class="ah"><h2>${esc(x.name)}</h2><span class="m">${a.cur + 1} / ${n}</span></div>
@@ -594,10 +613,13 @@ function renderTraining() {
       : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>${picThumb(x.exerciseId, x.name)}</div></div>`;
   if (mine) h += `<div class="cnote own small"><b>Deine Notiz vom ${fmtDay(mine.at)}:</b> ${esc(mine.text)}</div>`;
   h += coachNotes(x).map((q) => `<div class="cnote small"><b>${esc(q.label)}:</b> ${esc(q.text)}</div>`).join('');
-  if (x.hint && !x.hintTaken && done === 0 && !x.skipped) {
+  if (x.ease) h += `<div class="small m">Sanfter Einstieg: ${easeText(x)}</div>`;
+  if (x.hint?.back && !x.hintTaken && done === 0 && !x.skipped) {
+    h += `<div class="hint"><span class="small"><b>Vor der Pause:</b> ${kg(x.hint.toKg)} kg<br>Heute wieder damit?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
+  } else if (x.hint && !x.hintTaken && done === 0 && !x.skipped) {
     h += `<div class="hint"><span class="small"><b>Ziel erreicht:</b> letztes Mal alle Sätze mit ${x.hint.repsMax} Wdh.${perSide(x.exerciseId) ? ' je Seite' : ''}<br>Heute ${kg(x.hint.toKg)} kg?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
   } else if (x.hintTaken) {
-    h += `<div class="small m">Steigerung übernommen: ${kg(x.hint.fromKg)} → ${kg(x.hint.toKg)} kg${done === 0 ? ' · <button class="linklike" data-act="unhint">rückgängig</button>' : ''}</div>`;
+    h += `<div class="small m">${x.hint.back ? 'Wieder wie vor der Pause' : 'Steigerung übernommen'}: ${kg(x.hint.fromKg)} → ${kg(x.hint.toKg)} kg${done === 0 ? ' · <button class="linklike" data-act="unhint">rückgängig</button>' : ''}</div>`;
   }
   if (x.skipped) h += `<div class="card small">Übung übersprungen. <button class="linklike acc" data-act="skip">Wieder aufnehmen</button></div>`;
   h += '<div class="sets">';
@@ -635,7 +657,7 @@ function renderTraining() {
   h += `<div class="navrow"><button class="btn" data-act="prev" ${a.cur === 0 ? 'disabled' : ''}>‹ Zurück</button>${next
     ? `<button class="btn ${complete || x.skipped ? 'p' : ''}" data-act="next">Weiter ›</button>`
     : `<button class="btn ${allDone ? 'p' : ''}" data-act="end">Abschließen</button>`}</div>`;
-  if (next) h += `<div class="m small">${ni < a.cur ? 'Noch offen' : 'Danach'}: ${esc(next.name)} · ${esc(targetText(next.target, next.exerciseId))}</div>`;
+  if (next) h += `<div class="m small">${ni < a.cur ? 'Noch offen' : 'Danach'}: ${esc(next.name)} · ${esc(targetText(todayTarget(next), next.exerciseId))}</div>`;
   return h;
 }
 
@@ -733,10 +755,11 @@ function startTraining(planId, dayId, short = false, check = {}) {
   const day = plan.days.find((d) => d.id === dayId);
   const sess = M.sortedSessions(S);
   const now = new Date();
+  const ease = check.ease && check.offer ? { lastAt: check.offer.lastAt } : null;
   S.active = {
-    id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null, short,
+    id: M.newSessionId(S, now), planId, dayId, dayName: day.name, startedAt: M.localISO(now), note: '', cur: 0, rest: null, short, ...(ease ? { ease } : {}),
     exercises: (short ? day.exercises.slice(0, SHORT_N) : day.exercises).map((x) => ({
-      ...exerciseRows(plan, sess, x.exerciseId, M.targetOf(x), { changedAt: x.changedAt, warmup: x.warmup }),
+      ...exerciseRows(plan, sess, x.exerciseId, M.targetOf(x), { changedAt: x.changedAt, warmup: x.warmup, ease }),
       restSec: x.restSec || plan.defaultRestSec,
       warmup: !!x.warmup, alternatives: x.alternatives || [],
       main: { exerciseId: x.exerciseId, target: M.targetOf(x), changedAt: x.changedAt, note: x.note || '' },
@@ -744,7 +767,7 @@ function startTraining(planId, dayId, short = false, check = {}) {
     })),
   };
   for (const q of CHECKIN) if (check[q.k] != null) S.active[q.k] = check[q.k];
-  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name, short, soreness: check.soreness, energy: check.energy });
+  log('info', 'Training gestartet', { id: S.active.id, plan: plan.name, day: day.name, short, ease: !!ease, soreness: check.soreness, energy: check.energy });
   S.view = 'training';
   saveActive();
   awake();
@@ -756,17 +779,20 @@ function startTraining(planId, dayId, short = false, check = {}) {
  * Pre-filled rows of one exercise (warm-ups first) plus hint. Used at the start and when swapping
  * to a substitute exercise.
  */
-function exerciseRows(plan, sess, exerciseId, target, { changedAt, warmup, replaces } = {}) {
+function exerciseRows(plan, sess, exerciseId, target, { changedAt, warmup, replaces, ease } = {}) {
   const hist = M.exerciseHistory(sess, exerciseId);
   const t = { ...target, changedAt };
-  const work = M.prefillSets(t, plan, hist, perSide(exerciseId)).map((r) => ({ ...r, done: false }));
+  const full = M.prefillSets(t, plan, hist, perSide(exerciseId));
+  const eased = !!ease && !M.isCardio(target) && M.easeApplies(t, ease.lastAt);
+  const work = (eased ? M.easeRows(full, stepFor(exerciseId)) : full).map((r) => ({ ...r, done: false }));
   const warm = warmup && !M.isCardio(target) && work.length
     ? M.warmupSets(work[0].weightKg, stepFor(exerciseId)).map((r) => ({ ...r, warm: true, done: false }))
     : [];
   const rows = [...warm, ...work];
   return {
     exerciseId, name: exName(exerciseId), target, replaces: replaces || null,
-    hint: M.progressionHint(t, plan, hist, stepFor(exerciseId)), hintTaken: false,
+    hint: eased ? null : M.backHint(t, plan, hist) || M.progressionHint(t, plan, hist, stepFor(exerciseId)), hintTaken: false,
+    ease: eased ? { fromKg: Math.max(...full.map((r) => r.weightKg)), sets: full.length } : null,
     orig: rows.map(({ done, ...r }) => r),
     rows, sel: 0, lastDone: null,
   };
@@ -780,8 +806,8 @@ function swapTo(n) {
   const sess = M.sortedSessions(S);
   const alt = n >= 0 ? x.alternatives[n] : null;
   const next = alt
-    ? exerciseRows(plan, sess, alt.exerciseId, M.altTarget(x.main.target, alt), { warmup: x.warmup, replaces: x.main.exerciseId })
-    : exerciseRows(plan, sess, x.main.exerciseId, x.main.target, { changedAt: x.main.changedAt, warmup: x.warmup });
+    ? exerciseRows(plan, sess, alt.exerciseId, M.altTarget(x.main.target, alt), { warmup: x.warmup, replaces: x.main.exerciseId, ease: a.ease })
+    : exerciseRows(plan, sess, x.main.exerciseId, x.main.target, { changedAt: x.main.changedAt, warmup: x.warmup, ease: a.ease });
   Object.assign(x, next);
   log('info', alt ? 'Ersatzübung gewählt' : 'Zurück zur Planübung', { from: x.main.exerciseId, to: x.exerciseId });
   saveActive();
@@ -836,6 +862,7 @@ function sessionLine(s) {
     if (cardio.length) parts.push(`${kg(cardio.reduce((a, c) => a + (c.minutes || 0), 0))} min Ausdauer`);
   }
   if (s.short) parts.push('kurz');
+  if (s.reentry) parts.push('sanfter Einstieg');
   return parts.join(' · ');
 }
 
@@ -1087,7 +1114,7 @@ function renderSession() {
   if (!s) { S.view = 'history'; return renderHistory(); }
   const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
   return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
-    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span>${checkinText(s) ? `<br><span class="m small">${esc(checkinText(s))}</span>` : ''}${s.editedAt ? `<br><span class="m small">nachträglich geändert am ${fmtDay(s.editedAt)}</span>` : ''}</header>
+    <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.reentry ? ' · sanfter Einstieg' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span>${checkinText(s) ? `<br><span class="m small">${esc(checkinText(s))}</span>` : ''}${s.editedAt ? `<br><span class="m small">nachträglich geändert am ${fmtDay(s.editedAt)}</span>` : ''}</header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
     <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
       <span class="right">${x.skipped ? '<span class="m">nicht gemacht</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${repsText(st)}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
@@ -1351,10 +1378,12 @@ function coachText(file) {
       : `${sessions.length} Trainings vom ${fmtShort(first.startedAt)} bis ${fmtShort(last.startedAt)} (${days}).`;
   const check = sessions.some((s) => s.soreness != null || s.energy != null)
     ? ' Muskelkater (soreness, 0–10) und Tagesform (energy, 1–5) stehen je Training dabei.' : '';
+  const easy = sessions.filter((s) => s.reentry);
+  const eased = easy.length ? ` Sanfter Einstieg nach einer Pause (reentry), bewusst leichter: ${easy.map((s) => `${s.dayName} (${fmtShort(s.startedAt)})`).join(', ')}.` : '';
   const edited = sessions.filter((s) => s.editedAt);
   const again = edited.length
     ? ` Nachträglich geändert: ${edited.map((s) => `${s.dayName} (${fmtShort(s.startedAt)})`).join(', ')}. Falls du es schon hast, bitte ersetzen (gleiche id), nicht doppelt zählen.` : '';
-  return `${what} Bitte auswerten: Passen Gewichte und Zielwerte, soll ich etwas ändern?${check}${again}${diary ? ` Außerdem dabei: ${diary}.${diaryAgain(file)}` : ''}`;
+  return `${what} Bitte auswerten: Passen Gewichte und Zielwerte, soll ich etwas ändern?${check}${eased}${again}${diary ? ` Außerdem dabei: ${diary}.${diaryAgain(file)}` : ''}`;
 }
 
 /** "Ernährungstagebuch (foodLog, 12 Einträge, 8.12.–16.12.) und 1 Körpermessung (measurements)", or '' without either. */
@@ -1661,9 +1690,14 @@ function tick() {
 // ---------- actions ----------
 
 /** The app's own files (same list as SHELL in sw.js), refreshed by "Nach Update suchen". */
+/** Everything answered: start after a moment, so the last tap is visible. */
+function startWhenAnswered(c) {
+  const done = () => CHECKIN.every((q) => c[q.k] != null) && (!c.offer || c.ease != null);
+  if (done()) setTimeout(() => { if (S.checkin === c && done()) ACT.ciskip(); }, 350);
+}
 function openCheckin(p, d, short) {
   unlockAudio(); // the tap that opens the check-in counts as the user gesture for the rest sound
-  S.checkin = { p, d, short: !!short, soreness: null, energy: null };
+  S.checkin = { p, d, short: !!short, soreness: null, energy: null, offer: M.easeOffer(S, S.plans[p], d), ease: null };
   render();
 }
 
@@ -1708,8 +1742,14 @@ const ACT = {
     if (!c) return;
     c[k] = Number(v);
     render();
-    // both answered: start after a moment, so the second tap is visible
-    if (CHECKIN.every((q) => c[q.k] != null)) setTimeout(() => { if (S.checkin === c) ACT.ciskip(); }, 350);
+    startWhenAnswered(c);
+  },
+  ciease({ v }) {
+    const c = S.checkin;
+    if (!c) return;
+    c.ease = !!v;
+    render();
+    startWhenAnswered(c);
   },
   ciskip() {
     const c = S.checkin;
