@@ -109,6 +109,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Steigerung ohne Gewicht nur als Hinweis „Schwerere Variante?“. Die Variante legt der Coach fest.
 - Bereich „Unterwegs“ zählt fürs Wochenziel von Gym mit, aber nicht als Kurzversion. Für den sanften Einstieg zählt nur Gym.
 - Bestwerte mit Band gelten nur für dasselbe Band.
+- Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 

@@ -436,6 +436,68 @@ D['rudergeraet'] = picture(
     row((131, 128), (113, 79), (107, 63), [(113, 82), (104, 104), (126, 100)], (130, 100)),
     ((196, 50), (110, 50)), -16)
 
+# ---------- training without machines (descriptions from the Fitnesscoach, 16.12.2026) ----------
+
+
+def band(a, b):
+    """Resistance band between two points, in the colour of the pose."""
+    return lambda c, o: line([a, b], c, 2.5, o)
+
+
+# Split-Kniebeuge ohne Gewicht: rear foot on a chair, down until the front thigh is level and the rear knee is near the floor
+SK_FOOT = (108, 132)
+D['split-kniebeuge-kg'] = picture(
+    [rect(64, 136, 50, 7), gear_line([(67, 138), (60, 88)], 6), gear_line([(69, 143), (69, 168)], 5), gear_line([(109, 143), (109, 168)], 5), floor(50, 220)],
+    {'head': (158, 34), 'lines': [[(158, 102), (158, 50)], [(158, 54), (143, 76), (157, 97)], [(158, 102), (168, 133), (172, 164)], [(158, 102), joint((158, 102), SK_FOOT, 32, 32, -1), SK_FOOT]]},
+    {'head': (146, 64), 'lines': [[(144, 132), (146, 80)], [(146, 84), (130, 105), (143, 127)], [(144, 132), (176, 132), (172, 164)], [(144, 132), joint((144, 132), SK_FOOT, 32, 32, -1), SK_FOOT]]},
+    ((194, 28), (190, 88)), 12)
+
+# Liegestütze: body straight like a board, chest down to just above the floor
+D['liegestuetze'] = picture(
+    [floor(56, 244)],
+    {'head': (202, 105), 'lines': [[(84, 164), (78, 154), (186, 112)], [(186, 112), (185, 138), (184, 163)]]},
+    {'head': (209, 149), 'lines': [[(84, 164), (78, 154), (192, 151)], [(192, 151), (167, 134), (184, 163)]]},
+    ((234, 88), (234, 158)), 0)
+
+# Rudern mit Band: sitting on the floor, band around the feet, hands back to the hips
+D['rudern-band'] = picture(
+    [floor(80, 226)],
+    {'head': (126, 86), 'lines': [[(122, 157), (124, 104)], [(122, 157), (154, 153), (186, 158), (191, 142)], [(124, 108), (149, 116), (174, 122)]],
+     'extras': [band((174, 122), (190, 146)), lambda c, o: handle((174, 122), c, o)]},
+    {'head': (126, 86), 'lines': [[(122, 157), (124, 104)], [(122, 157), (154, 153), (186, 158), (191, 142)], [(124, 108), (104, 126), (128, 138)]],
+     'extras': [band((128, 138), (190, 146)), lambda c, o: handle((128, 138), c, o)]},
+    ((198, 106), (142, 94)), -8)
+
+# Tischrudern: on the back under a table, hands on its edge, chest up to the edge, heels stay on the floor
+D['tischrudern'] = picture(
+    [rect(34, 78, 128, 8), gear_line([(46, 86), (46, 168)], 6), gear_line([(146, 86), (146, 168)], 6), floor(34, 236)],
+    {'head': (196, 125), 'lines': [[(64, 151), (70, 163), (180, 130)], [(180, 130), (171, 106), (161, 82)]]},
+    {'head': (180, 92), 'lines': [[(64, 151), (70, 163), (166, 102)], [(166, 102), (150, 121), (161, 82)]]},
+    ((222, 136), (212, 70)), 12)
+
+# Glute Bridge einbeinig: one foot on the floor, the other leg straight; hips up until shoulder, hip and knee form a line
+D['glute-bridge-einbeinig'] = picture(
+    [floor(56, 226)],
+    {'head': (79, 154), 'lines': [[(96, 158), (148, 159)], [(148, 159), joint((148, 159), (176, 164), 32, 31, -1), (176, 164)], [(148, 159), (194, 116)]]},
+    {'head': (79, 154), 'lines': [[(96, 158), (146, 143)], [(96, 160), (144, 164)], [(146, 143), (176, 133), (176, 164)], [(146, 143), (206, 124)]]},
+    ((136, 138), (136, 82)), 0)
+
+# Bizepscurls mit Band: standing on the band, hands from the thighs to the shoulders
+D['bizepscurls-band'] = picture(
+    [floor(100, 200)],
+    {'head': (150, 36), 'lines': [[(150, 104), (150, 52)], [(150, 56), (150, 82), (156, 108)], [(150, 104), (152, 136), (150, 164)]],
+     'extras': [band((156, 110), (154, 164)), lambda c, o: handle((156, 110), c, o)]},
+    {'head': (150, 36), 'lines': [[(150, 104), (150, 52)], [(150, 56), (150, 82), (170, 60)], [(150, 104), (152, 136), (150, 164), (162, 164)]],
+     'extras': [band((172, 58), (157, 164)), lambda c, o: handle((172, 58), c, o)]},
+    ((184, 122), (192, 54)), 14)
+
+# Unterarmstütz: one picture, nothing moves; elbows under the shoulders, body straight
+D['unterarmstuetz'] = picture(
+    [floor(56, 244)],
+    None,
+    {'head': (210, 133), 'lines': [[(86, 164), (80, 154), (193, 137)], [(193, 137), (193, 163), (220, 163)]]},
+    None)
+
 NAMES = {
     'bankdruecken-geraet': ('Bankdrücken Gerät', 'total'),
     'beinpresse': ('Beinpresse', 'total'),
@@ -470,9 +532,20 @@ NAMES = {
     'kabel-crunch-kniend': ('Kabel-Crunch kniend', 'total'),
     'crosstrainer': ('Crosstrainer', 'cardio'),
     'rudergeraet': ('Rudergerät Concept2', 'cardio'),
+    'split-kniebeuge-kg': ('Split-Kniebeuge ohne Gewicht', 'bodyweight'),
+    'liegestuetze': ('Liegestütze', 'bodyweight'),
+    'rudern-band': ('Rudern mit Band', 'band'),
+    'tischrudern': ('Tischrudern', 'bodyweight'),
+    'glute-bridge-einbeinig': ('Glute Bridge einbeinig', 'bodyweight'),
+    'bizepscurls-band': ('Bizepscurls mit Band', 'band'),
+    'unterarmstuetz': ('Unterarmstütz', 'bodyweight'),
 }
 
-# technique sentence per exercise, from the Fitnesscoach (7.12.2026); used as note where none exists
+# one leg after the other, and timed exercises: the app counts them differently
+PER_SIDE = {'split-kniebeuge-kg', 'glute-bridge-einbeinig'}
+TIMED = {'unterarmstuetz'}
+
+# technique sentence per exercise, from the Fitnesscoach (7. and 16.12.2026); used as note where none exists
 TIPS = {
     'bankdruecken-geraet': 'Schulterblätter hinten zusammen, nicht abheben.',
     'beinpresse': 'Knie nie durchdrücken, unterer Rücken bleibt am Polster.',
@@ -507,6 +580,13 @@ TIPS = {
     'kabel-crunch-kniend': 'Aus dem Bauch einrollen, Hüfte bleibt ruhig, nicht mit den Armen ziehen.',
     'crosstrainer': 'Aufrecht bleiben, nicht nach vorn auf die Griffe lehnen.',
     'rudergeraet': 'Reihenfolge Beine – Oberkörper – Arme, zurück umgekehrt.',
+    'split-kniebeuge-kg': 'Vorderes Knie über dem Fuß, Oberkörper aufrecht.',
+    'liegestuetze': 'Ellbogen etwa 45° zum Körper, nicht durchhängen.',
+    'rudern-band': 'Schulterblätter zusammen, Oberkörper aufrecht.',
+    'tischrudern': 'Körper gerade, Fersen am Boden. Nur an einem stabilen Tisch.',
+    'glute-bridge-einbeinig': 'Aus der Ferse drücken, oben kurz halten.',
+    'bizepscurls-band': 'Ellbogen am Körper, kein Schwung.',
+    'unterarmstuetz': 'Ellbogen unter den Schultern, Bauch fest, kein Hohlkreuz.',
 }
 
 
@@ -519,11 +599,15 @@ def catalog():
             e['kind'] = 'cardio'
         else:
             e['load'] = load
+        if ex_id in PER_SIDE:
+            e['perSide'] = True
+        if ex_id in TIMED:
+            e['timed'] = True
         e['aliases'] = []
         e['note'] = TIPS[ex_id]
         e['image'] = svg
         exercises.append(e)
-    return {'format': 'trainingsapp', 'version': 1, 'exportedAt': '2026-12-07T12:00:00+01:00', 'source': 'grafikkatalog', 'exercises': exercises}
+    return {'format': 'trainingsapp', 'version': 1, 'exportedAt': '2026-12-16T12:00:00+01:00', 'source': 'grafikkatalog', 'exercises': exercises}
 
 
 if __name__ == '__main__':

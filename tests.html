@@ -493,6 +493,9 @@ try {
   const vg = M.validateFile(gk);
   yes('Grafikkatalog gültig', vg.ok, vg.errors.join(' | '));
   yes('Alle Planübungen haben ein Bild', w12.exercises.every((e) => gk.exercises.some((g) => g.id === e.id && g.image)));
+  const trip0 = await load('beispiele/plan-unterwegs-beispiel.json');
+  const kind = (e) => e && [e.load, !!e.perSide, !!e.timed, !!e.image];
+  eq('Unterwegs-Übungen haben ein Bild und dieselbe Art im Katalog', trip0.exercises.map((e) => kind(gk.exercises.find((g) => g.id === e.id))), trip0.exercises.map((e) => kind({ ...e, image: 'x' })));
   const badImg = (image) => M.validateFile({ format: 'trainingsapp', version: 1, exercises: [{ id: 'x', name: 'X', load: 'total', image }] }).ok;
   yes('Bild ohne <svg abgelehnt', !badImg('<img src=x>'));
   yes('Bild mit Skript abgelehnt', !badImg('<svg><script>alert(1)<\/script></svg>'));

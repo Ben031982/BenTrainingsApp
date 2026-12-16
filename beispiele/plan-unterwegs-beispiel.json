@@ -4,7 +4,7 @@
   "exportedAt": "2026-12-16T10:00:00+01:00",
   "source": "fitnesscoach",
   "exercises": [
-    { "id": "split-kniebeuge-bulgarisch", "name": "Bulgarische Split-Kniebeuge", "load": "bodyweight", "perSide": true, "aliases": [], "note": "Hinterer Fuß auf Stuhl oder Bettkante." },
+    { "id": "split-kniebeuge-kg", "name": "Split-Kniebeuge ohne Gewicht", "load": "bodyweight", "perSide": true, "aliases": [], "note": "Hinterer Fuß auf Stuhl oder Bettkante." },
     { "id": "liegestuetze", "name": "Liegestütze", "load": "bodyweight", "aliases": [], "note": "Körper bleibt eine gerade Linie." },
     { "id": "rudern-band", "name": "Rudern mit Band", "load": "band", "aliases": [], "note": "Schulterblätter zusammenziehen." },
     { "id": "glute-bridge-einbeinig", "name": "Glute Bridge einbeinig", "load": "bodyweight", "perSide": true, "aliases": [], "note": "Oben kurz halten." },
@@ -26,7 +26,7 @@
           "id": "U",
           "name": "Unterwegs",
           "exercises": [
-            { "exerciseId": "split-kniebeuge-bulgarisch", "sets": 2, "repsMin": 8, "repsMax": 12 },
+            { "exerciseId": "split-kniebeuge-kg", "sets": 2, "repsMin": 8, "repsMax": 12 },
             { "exerciseId": "liegestuetze", "sets": 3, "repsMin": 8, "repsMax": 15 },
             { "exerciseId": "rudern-band", "sets": 3, "repsMin": 10, "repsMax": 15, "band": "mittel" },
             { "exerciseId": "glute-bridge-einbeinig", "sets": 2, "repsMin": 10, "repsMax": 15 },
