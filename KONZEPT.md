@@ -74,7 +74,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 
 **Neu in Version 2.4 (Bens Wunsch, mit dem Coach abgestimmt, 16.12.2026):** Neuer Tab „Tagebuch“ mit zwei Teilen.
 - **Essen:** Art, Freitext mit grober Menge, Uhrzeit. Ohne Wiegen, Kalorien und Datenbank. Die Art ist nach der Uhrzeit vorgewählt. Wer abends „Mittag“ antippt, bekommt die übliche Mittagszeit statt 21 Uhr (Hinweis des Coaches); die App lernt sie aus den letzten Einträgen. Häufige Einträge stehen zum Antippen darunter. Tagesansicht mit Bearbeiten und Löschen.
-- **Körper:** Datum, Bauchumfang, Gewicht, Körperfett, Notiz (Wunsch des Coaches, für Ausreißer). Drei Diagramme untereinander statt einem, weil cm, kg und % auf einer Achse schwer zu lesen sind. Körperfett als Punkte mit 4-Wochen-Schnitt.
+- **Körper:** Datum, Bauchumfang, Gewicht, Körperfett, Notiz (Wunsch des Coaches, für Ausreißer). Alle drei Werte in einer Grafik mit gemeinsamer Zeitachse, schon ab der ersten Messung (2.4.3, Bens Wunsch): Bauchumfang groß als Hauptkurve, darunter Gewicht als zweite Kurve und Körperfett als Punkte mit 4-Wochen-Schnitt. Jeder Wert hat seine eigene Skala, weil cm, kg und % auf einer Achse schwer zu lesen sind.
 - **Daten:** `foodLog` und `measurements` in Format-Version 1; gleiche `id` ersetzt beim Import. „An Coach senden“ und der Export nehmen beides mit, „Teilen“ eines einzelnen Trainings nicht. Das hebt die frühere Entscheidung „Körpergewicht gestrichen“ auf.
 - **Danach geplant:** links und rechts getrennt für einseitige Übungen kommt als 2.5 bis Ende Dezember.
 

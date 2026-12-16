@@ -994,13 +994,59 @@ function renderCardioExercise(e, hist) {
         <span class="right">${esc(setsText(x.entry.sets))}${x.entry.sets.map((s) => (s.effort ? `<br><span class="m small">Atmung: ${M.EFFORT_LABEL[s.effort]}</span>` : '')).join('')}</span></div>`).join('')}</div>`;
 }
 
+/** Round axis values between lo and hi, at most n steps. */
+function axisTicks(lo, hi, n) {
+  const step = [0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((v) => (hi - lo) / v <= n) || 10000;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(M.roundKg(v));
+  return out;
+}
+
+/**
+ * Body measurements in one chart: waist as the main curve, weight as the second, body fat as points with
+ * the 4-week average as its line. They share the time axis; cm, kg and % each keep their own scale.
+ */
+const BAND_TITLE = 32;
+const bodyHeight = (keys) => keys.reduce((a, k) => a + BAND_TITLE + MEASURE_UI[k].height, 0) + 22;
+function drawBody(svg) {
+  const bands = JSON.parse(svg.dataset.body);
+  const W = svg.clientWidth || 300;
+  const H = bodyHeight(bands.map((b) => b.k));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const all = bands.flatMap((b) => b.pts).sort((a, b) => a.t - b.t);
+  const first = all[0];
+  const last = all[all.length - 1];
+  const single = first.t === last.t; // only one measurement so far
+  const L = 36, R = 8;
+  const X = (t) => (single ? L + 12 : L + 6 + ((t - first.t) / (last.t - first.t)) * (W - L - R - 12));
+  let y = 0;
+  let s = '';
+  for (const { k, pts } of bands) {
+    const u = MEASURE_UI[k];
+    const lp = pts[pts.length - 1];
+    s += `<text x="0" y="${y + 20}" fill="${u.color}" font-size="14" font-weight="600">${u.label}</text>
+      <text x="${W}" y="${y + 20}" text-anchor="end" fill="#eef0f2" font-size="14" font-weight="600">${lp.t === last.t ? '' : `<tspan fill="#8a9097" font-size="12" font-weight="400">${fmtShort(lp.d)} </tspan>`}${kg(lp.v)} ${u.unit}</text>`;
+    y += BAND_TITLE;
+    let lo = Math.min(...pts.map((p) => p.v));
+    let hi = Math.max(...pts.map((p) => p.v));
+    if (hi - lo < u.span) { const mid = (hi + lo) / 2; lo = mid - u.span / 2; hi = mid + u.span / 2; } // tiny changes shouldn't look huge
+    const top = y + 6, h = u.height - 16;
+    const Y = (v) => top + ((hi - v) / (hi - lo)) * h;
+    s += axisTicks(lo, hi, u.ticks).map((v) => `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2e35"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
+    if (single) s += `<line x1="${X(lp.t) + 10}" x2="${W - R}" y1="${Y(lp.v)}" y2="${Y(lp.v)}" stroke="#6b7078" stroke-width="1.5" stroke-dasharray="3 5"/>`;
+    if (pts.length > 1) s += `<polyline points="${pts.map((p) => `${X(p.t)},${Y(u.trend ? p.avg : p.v)}`).join(' ')}" fill="none" stroke="${u.color}" stroke-width="${u.width}" stroke-linejoin="round"/>`;
+    s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="${pts.length > 1 ? 3.5 : 5}" fill="${u.trend && pts.length > 1 ? '#9aa0a7' : u.color}"/>`).join('');
+    y += u.height;
+  }
+  s += `<text x="${L}" y="${H - 4}" fill="#8a9097" font-size="12">${fmtShort(first.d)}</text><text x="${W}" y="${H - 4}" text-anchor="end" fill="#8a9097" font-size="12">${single ? 'nächste Messung' : fmtShort(last.d)}</text>`;
+  svg.innerHTML = s;
+}
+
 function drawCharts() {
+  for (const svg of $app.querySelectorAll('svg[data-body]')) drawBody(svg);
   for (const svg of $app.querySelectorAll('svg[data-chart]')) {
     const pts = JSON.parse(svg.dataset.chart);
     const unit = svg.dataset.unit || 'kg';
-    const minSpan = +svg.dataset.span || 5; // smallest range of the axis, so tiny changes don't look huge
-    const color = svg.dataset.color || 'var(--acc)';
-    const trend = pts.some((p) => p.avg != null); // single values as grey points, their average as the line
     const W = svg.clientWidth || 300;
     const H = svg.clientHeight || 160;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -1008,21 +1054,19 @@ function drawCharts() {
     const L = 44, R = 16, T = 18, B = 26;
     let lo = Math.min(...pts.map((p) => p.w));
     let hi = Math.max(...pts.map((p) => p.w));
-    if (hi - lo < minSpan) { const mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+    if (hi - lo < 5) { const mid = (hi + lo) / 2; lo = mid - 2.5; hi = mid + 2.5; }
     const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
     const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
     const X = (t) => (t1 === t0 ? L + (W - L - R) / 2 : L + ((t - t0) / (t1 - t0)) * (W - L - R));
     const Y = (w) => T + ((hi - w) / (hi - lo)) * (H - T - B);
-    const stepT = [0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((v) => (hi - lo) / v <= 4) || 10000;
-    const ticks = [];
-    for (let v = Math.ceil(lo / stepT) * stepT; v <= hi; v += stepT) ticks.push(M.roundKg(v));
+    const ticks = axisTicks(lo, hi, 4);
     let s = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#262a30"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
     if (pts.some((p) => p.gf) && pts.length > 1) s += `<polyline points="${pts.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="#4a4f57" stroke-dasharray="3 4"/>`;
     const app = pts.filter((p) => !p.gf);
-    if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(trend ? p.avg : p.w)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5"/>`;
-    s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="${svg.dataset.span ? 3.5 : 4.5}" fill="${p.gf ? '#6b7078' : trend ? '#9aa0a7' : color}"/>`).join('');
+    if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
+    s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="4.5" fill="${p.gf ? '#6b7078' : 'var(--acc)'}"/>`).join('');
     const lp = pts[pts.length - 1];
-    if (!svg.dataset.span) s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
+    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
     s += `<text x="${L}" y="${H - 6}" fill="#8a9097" font-size="12">${fmtShort(pts[0].d)}</text>`;
     if (pts.length > 1) s += `<text x="${W - R}" y="${H - 6}" text-anchor="end" fill="#8a9097" font-size="12">${fmtShort(lp.d)}</text>`;
     svg.innerHTML = s;
@@ -1186,9 +1230,9 @@ function renderFoodEdit() {
 }
 
 const MEASURE_UI = {
-  waistCm: { label: 'Bauchumfang', unit: 'cm', min: 40, max: 250, color: 'var(--acc)', span: 4 },
-  weightKg: { label: 'Gewicht', unit: 'kg', min: 30, max: 300, color: '#7fb2e5', span: 3 },
-  bodyFatPct: { label: 'Körperfett', unit: '%', min: 2, max: 70, color: 'var(--ok)', span: 3, trend: true },
+  waistCm: { label: 'Bauchumfang', unit: 'cm', min: 40, max: 250, color: 'var(--acc)', width: 3, height: 130, span: 4, ticks: 4 },
+  weightKg: { label: 'Gewicht', unit: 'kg', min: 30, max: 300, color: '#7fb2e5', width: 2, height: 80, span: 3, ticks: 3 },
+  bodyFatPct: { label: 'Körperfett', unit: '%', min: 2, max: 70, color: 'var(--ok)', width: 2, height: 80, span: 3, ticks: 3, trend: true },
 };
 const measureText = (m) => M.MEASURE_KEYS.filter((k) => m[k] != null).map((k) => `${kg(m[k])} ${MEASURE_UI[k].unit}`).join(' · ');
 
@@ -1196,16 +1240,10 @@ function renderBody() {
   const list = M.sortedMeasurements(S).reverse();
   let h = '<button class="btn p" data-act="mnew">Neue Messung</button>';
   if (!list.length) return `${h}<div class="card empty"><b>Noch keine Messungen</b><p class="m">Einmal pro Woche reicht, am besten immer am gleichen Tag und morgens. Einzelne Werte dürfen fehlen.</p></div>`;
-  for (const k of M.MEASURE_KEYS) {
-    const s = M.measureSeries(S, k);
-    if (!s.length) continue;
-    const u = MEASURE_UI[k];
-    const last = s[s.length - 1];
-    const pts = s.map((p) => ({ t: M.ms(`${p.date}T12:00:00Z`), d: p.date, w: p.value, ...(u.trend ? { avg: p.avg } : {}) }));
-    h += `<section class="card"><div class="ah"><b>${u.label}</b><span><b>${kg(last.value)} ${u.unit}</b>${list[0].date === last.date ? '' : ` <span class="m small">am ${fmtShort(last.date)}</span>`}</span></div>
-      ${s.length > 1 ? `<div class="mchart ${k === 'waistCm' ? 'main' : ''}"><svg data-chart="${esc(JSON.stringify(pts))}" data-unit="${u.unit}" data-span="${u.span}" data-color="${u.color}" role="img" aria-label="${u.label}, Verlauf"></svg></div>
-        ${u.trend ? `<span class="m small">Punkte: Messungen · Linie: Schnitt der letzten 4 Wochen, zuletzt ${kg(last.avg)} ${u.unit}</span>` : ''}` : '<span class="m small">Die Kurve beginnt ab der zweiten Messung.</span>'}</section>`;
-  }
+  const bands = M.MEASURE_KEYS.map((k) => ({ k, pts: M.measureSeries(S, k).map((p) => ({ t: M.ms(`${p.date}T12:00:00Z`), d: p.date, v: p.value, avg: p.avg })) })).filter((b) => b.pts.length);
+  const fat = bands.find((b) => b.k === 'bodyFatPct')?.pts || [];
+  h += `<section class="card"><svg class="bodychart" style="height:${bodyHeight(bands.map((b) => b.k))}px" data-body="${esc(JSON.stringify(bands))}" role="img" aria-label="Verlauf: ${esc(bands.map((b) => MEASURE_UI[b.k].label).join(', '))}"></svg>
+    ${fat.length > 1 ? `<span class="m small">Körperfett: Punkte sind Messungen, die Linie ist der Schnitt der letzten 4 Wochen (zuletzt ${kg(fat[fat.length - 1].avg)} %).</span>` : ''}</section>`;
   return `${h}<div class="card list">${list.map((m) => `<button class="li tap" data-act="medit" data-id="${esc(m.id)}"><span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>`;
 }
 

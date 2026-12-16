@@ -301,9 +301,7 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .foodli .grow { flex: 1; overflow-wrap: anywhere; }
 .foodli > .m:first-child { flex: none; width: 46px; }
 .stackl { display: grid; gap: 4px; }
-.mchart { height: 120px; margin-top: 6px; }
-.mchart.main { height: 190px; }
-.mchart svg { width: 100%; height: 100%; display: block; }
+.bodychart { display: block; width: 100%; }
 .mfield { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 10px; min-height: 48px; }
 .munit { display: grid; grid-template-columns: 1fr 24px; align-items: center; gap: 8px; }
 
