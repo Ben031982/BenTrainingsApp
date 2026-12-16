@@ -227,6 +227,9 @@ select.field { background: var(--card); }
 .ta.code { font: 16px/1.4 ui-monospace, Menlo, Consolas, monospace; min-height: 110px; }
 .ta:focus, .field:focus { outline: none; border-color: var(--acc); }
 .field { width: 100%; min-height: 46px; background: transparent; border: 1px solid #343840; border-radius: 12px; padding: 0 12px; color: var(--ink); font-size: 16px; }
+/* iOS draws date and time fields in its own style and then ignores box-sizing and min-height: they stick out of the card */
+input.field[type="date"], input.field[type="time"] { -webkit-appearance: none; appearance: none; display: block; max-width: 100%; height: 46px; line-height: 44px; }
+input.field::-webkit-date-and-time-value { text-align: left; margin: 0; }
 
 /* history */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #23272c; border-radius: 12px; padding: 3px; }
