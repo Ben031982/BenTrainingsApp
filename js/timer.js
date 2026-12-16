@@ -62,11 +62,6 @@ export const wakeLockSupported = () => 'wakeLock' in navigator;
 document.addEventListener('visibilitychange', () => { request(); });
 
 /** URL that runs an iOS shortcut with the remaining seconds as text input. */
-/** Hands a timestamp to the shortcut that adds one calendar entry. */
-export function eventUrl(name, iso) {
-  return `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(iso)}`;
-}
-
 export function shortcutUrl(name, seconds) {
   return `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${Math.max(1, Math.round(seconds))}`;
 }

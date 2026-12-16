@@ -255,7 +255,7 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .log .warn { color: #ffb27d; }
 
 /* tabs, modal, toast */
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(4, 1fr); background: rgba(17, 19, 22, .94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid #23272c; padding: 6px 6px calc(var(--sab) + 6px); }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, 1fr); background: rgba(17, 19, 22, .94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid #23272c; padding: 6px 6px calc(var(--sab) + 6px); }
 .tabs button { display: grid; justify-items: center; gap: 2px; font-size: 12px; color: #8a9097; min-height: 50px; align-content: center; }
 .tabs button.on { color: var(--acc); font-weight: 600; }
 .modal { position: fixed; z-index: 31; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); max-width: 420px; margin: 0 auto; background: #1f2227; border-radius: 18px; padding: 18px; display: grid; gap: 10px; }
@@ -282,12 +282,32 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .hrowmain { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; }
 .thumb.xs { width: 56px; }
 
+.nowrap { white-space: nowrap; flex: none; }
+.taright { text-align: right; }
+
+/* diary: food and body */
+.daynav { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; text-align: center; min-height: 44px; }
+.daynav > button { min-height: 44px; font-size: 26px; text-align: center; color: var(--acc); }
+.meals, .often { display: flex; flex-wrap: wrap; gap: 6px; }
+.meals { gap: 4px; }
+.meals .chip { min-height: 42px; padding: 0 7px; font-size: 13px; border-radius: 21px; flex: 1 1 auto; justify-content: center; }
+.often .chip { background: transparent; border: 1px solid #343840; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 32px; }
+.foodrow { display: grid; grid-template-columns: 124px 1fr; gap: 8px; }
+.foodli { justify-content: flex-start; }
+.foodli .grow { flex: 1; overflow-wrap: anywhere; }
+.foodli > .m:first-child { flex: none; width: 46px; }
+.stackl { display: grid; gap: 4px; }
+.mchart { height: 120px; margin-top: 6px; }
+.mchart.main { height: 190px; }
+.mchart svg { width: 100%; height: 100%; display: block; }
+.mfield { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 10px; min-height: 48px; }
+.munit { display: grid; grid-template-columns: 1fr 24px; align-items: center; gap: 8px; }
+
 /* next training date */
 .nextrow { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; border-top: 1px solid var(--line); padding-top: 6px; }
 .btn.day { display: grid; gap: 0; align-content: center; justify-items: center; min-height: 58px; padding: 0 6px; line-height: 1.25; }
 .nextday { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .nexttime { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; }
-.nexthint { margin: 0; }
 
 /* package reminder, personal bests */
 .remind { display: grid; gap: 10px; border: 1px solid color-mix(in srgb, var(--acc) 45%, transparent); }

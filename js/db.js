@@ -1,7 +1,7 @@
 // IndexedDB storage. Everything is loaded into memory at start; every change is written through.
 const DB_NAME = 'trainingsapp';
-const DB_VERSION = 1;
-const RECORD_STORES = ['exercises', 'plans', 'sessions'];
+const DB_VERSION = 2; // 2: foodLog and measurements; missing stores are added, existing data stays
+const RECORD_STORES = ['exercises', 'plans', 'sessions', 'foodLog', 'measurements'];
 
 let dbPromise = null;
 
@@ -14,8 +14,13 @@ function open() {
       for (const s of RECORD_STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      // let a newer version of the app in another window update the database
+      req.result.onversionchange = () => req.result.close();
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('Die App ist noch in einem anderen Fenster offen. Bitte dort schließen und hier neu laden.'));
   });
   return dbPromise;
 }
@@ -31,7 +36,7 @@ function done(tx) {
 export async function loadAll() {
   const db = await open();
   const tx = db.transaction([...RECORD_STORES, 'meta'], 'readonly');
-  const state = { exercises: {}, plans: {}, sessions: {}, meta: {} };
+  const state = { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, meta: {} };
   const reads = RECORD_STORES.map((name) => new Promise((resolve, reject) => {
     const r = tx.objectStore(name).getAll();
     r.onsuccess = () => { for (const rec of r.result) state[name][rec.id] = rec; resolve(); };
@@ -51,7 +56,7 @@ export async function loadAll() {
   return state;
 }
 
-/** Writes several records in one transaction: { exercises: [...], plans: [...], sessions: [...] }. */
+/** Writes several records in one transaction: { exercises: [...], plans: [...], … } (names of RECORD_STORES). */
 export async function putRecords(groups) {
   const names = RECORD_STORES.filter((n) => groups[n]?.length);
   if (!names.length) return;

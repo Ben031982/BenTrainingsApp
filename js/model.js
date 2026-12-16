@@ -148,7 +148,9 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
   const exercises = list(obj.exercises, 'exercises');
   const plans = list(obj.plans, 'plans');
   const sessions = list(obj.sessions, 'sessions');
-  if (!exercises.length && !plans.length && !sessions.length) err('Die Datei enthält weder Übungen noch Pläne noch Trainings.');
+  const foodLog = list(obj.foodLog, 'foodLog');
+  const measurements = list(obj.measurements, 'measurements');
+  if (![exercises, plans, sessions, foodLog, measurements].some((l) => l.length)) err('Die Datei enthält weder Übungen noch Pläne, Trainings, Tagebucheinträge oder Messungen.');
 
   const ids = new Set(knownExerciseIds);
   const seenEx = new Set();
@@ -261,7 +263,34 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     });
   });
 
-  return { ok: errors.length === 0, errors, data: { exercises, plans, sessions, source: obj.source } };
+  const ownIds = (what) => {
+    const seen = new Set();
+    return (x, w) => {
+      if (!isId(x?.id)) err(`${w}: „id“ fehlt oder enthält andere Zeichen als a–z, 0–9 und -.`);
+      else if (seen.has(x.id)) err(`${w}: „id“ kommt in „${what}“ doppelt vor.`);
+      else seen.add(x.id);
+      for (const k of ['sharedAt', 'editedAt']) if (x?.[k] != null && !isTs(x[k])) err(`${w}: „${k}“ ist kein gültiger Zeitpunkt.`);
+    };
+  };
+  const foodId = ownIds('foodLog');
+  foodLog.forEach((f, i) => {
+    const w = `Tagebucheintrag ${f?.id || i + 1}`;
+    foodId(f, w);
+    if (!isTs(f?.at)) err(`${w}: „at“ ist kein gültiger Zeitpunkt.`);
+    if (!MEALS.includes(f?.type)) err(`${w}: „type“ muss breakfast, lunch, dinner, snack oder drink sein.`);
+    if (!isStr(f?.text)) err(`${w}: „text“ fehlt.`);
+  });
+  const measureId = ownIds('measurements');
+  measurements.forEach((m, i) => {
+    const w = `Messung ${m?.id || i + 1}`;
+    measureId(m, w);
+    if (!isDate(m?.date) || addDays(m.date, 0) !== m.date) err(`${w}: „date“ muss ein gültiges Datum JJJJ-MM-TT sein.`);
+    for (const k of MEASURE_KEYS) if (m?.[k] != null && !(isNum(m[k]) && m[k] > 0)) err(`${w}: „${k}“ muss eine Zahl > 0 sein, z. B. 84.6.`);
+    if (!MEASURE_KEYS.some((k) => m?.[k] != null)) err(`${w}: mindestens einer der Werte weightKg, bodyFatPct oder waistCm muss angegeben sein.`);
+    if (m?.note != null && typeof m.note !== 'string') err(`${w}: „note“ muss Text sein.`);
+  });
+
+  return { ok: errors.length === 0, errors, data: { exercises, plans, sessions, foodLog, measurements, source: obj.source } };
 }
 
 // ---------- import ----------
@@ -470,13 +499,13 @@ export function usualTime(sessionsDesc) {
   return `${pad(Math.floor(t / 2))}:${t % 2 ? '30' : '00'}`;
 }
 
-/** The planned next training ({ date, time, cal }) as long as its day is not over, otherwise null. */
+/** The planned next training ({ date, time }) as long as its day is not over, otherwise null. */
 export function plannedNext(state, today = localDate()) {
   const n = state.meta?.nextTraining;
   return n && n.date >= today ? n : null;
 }
 
-/** Local date and time as a timestamp with offset, e.g. for the calendar shortcut. */
+/** Local date and time as a timestamp with offset. */
 export function timestampOf(date, time) {
   const [y, m, d] = date.split('-').map(Number);
   const [h, mi] = time.split(':').map(Number);
@@ -509,12 +538,26 @@ export function planImport(state, data) {
   for (const p of data.plans) for (const d of p.days) for (const x of d.exercises) if (hasHist.has(x.exerciseId)) withHistory.add(x.exerciseId);
   const targetChanges = plReplaced.reduce((n, p) => n + countTargetChanges(state.plans[p.id], p), 0);
   const images = data.exercises.filter((e) => e.image).length;
-  return { exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges, images };
+  const split = (key) => {
+    const list = data[key] || [];
+    const replaced = list.filter((x) => state[key]?.[x.id]).length;
+    return { added: list.length - replaced, replaced };
+  };
+  return { food: split('foodLog'), measure: split('measurements'), exAdded, exUpdated, plAdded, plReplaced, seAdded, seDupes, otherActive, withHistory: withHistory.size, targetChanges, images };
 }
 
 /** Applies an import to the in-memory state. Returns the records to persist. */
 export function applyImport(state, data, { archiveOthers = false } = {}) {
-  const out = { exercises: [], plans: [], sessions: [] };
+  const out = { exercises: [], plans: [], sessions: [], foodLog: [], measurements: [] };
+  // diary and measurements: an entry with a known id is replaced; what the coach sends needs no sending back
+  for (const key of ['foodLog', 'measurements']) {
+    if (!state[key]) state[key] = {};
+    for (const x of data[key] || []) {
+      const sharedAt = x.sharedAt || state[key][x.id]?.sharedAt || (data.source === 'fitnesscoach' ? localISO() : null);
+      state[key][x.id] = sharedAt ? { ...x, sharedAt } : x;
+      out[key].push(state[key][x.id]);
+    }
+  }
   for (const e of data.exercises) {
     const old = state.exercises[e.id];
     // the graphics catalog only brings pictures: known exercises keep their name, load, settings and note
@@ -864,6 +907,103 @@ export function sessionSummary(session, previousSessionsDesc) {
   return { sets, hard, increases, minutes, skipped: session.exercises.filter((x) => x.skipped).map((x) => x.name) };
 }
 
+// ---------- food diary ----------
+
+export const MEALS = ['breakfast', 'lunch', 'dinner', 'snack', 'drink'];
+export const MEAL_LABEL = { breakfast: 'Frühstück', lunch: 'Mittag', dinner: 'Abend', snack: 'Snack', drink: 'Getränk' };
+/** When a meal normally happens (from, to), and the time to suggest without any entries yet. */
+const MEAL_TIMES = {
+  breakfast: { from: '05:00', to: '10:59', usual: '08:00' },
+  lunch: { from: '11:00', to: '14:59', usual: '12:30' },
+  dinner: { from: '17:00', to: '21:59', usual: '19:00' },
+  snack: { usual: '15:30' },
+  drink: { usual: '10:00' },
+};
+const inMealTime = (type, time) => { const m = MEAL_TIMES[type]; return !m.from || (time >= m.from && time <= m.to); };
+
+export const sortedFood = (state) => Object.values(state.foodLog || {}).sort((a, b) => ms(a.at) - ms(b.at));
+export const foodOfDay = (state, date) => sortedFood(state).filter((f) => dateOf(f.at) === date);
+
+/** The meal that fits a time of day: "12:40" → lunch; between the meals it is a snack. */
+export const mealAt = (time) => ['breakfast', 'lunch', 'dinner'].find((t) => inMealTime(t, time)) || 'snack';
+
+/** For a past day: the first main meal without an entry, otherwise a snack. */
+export function missingMeal(state, date) {
+  const had = new Set(foodOfDay(state, date).map((f) => f.type));
+  return ['breakfast', 'lunch', 'dinner'].find((t) => !had.has(t)) || 'snack';
+}
+
+/** Usual time of a meal: the middle of the last entries, in steps of 5 minutes. */
+export function usualMealTime(state, type) {
+  const mins = sortedFood(state).filter((f) => f.type === type).slice(-9)
+    .map((f) => Number(f.at.slice(11, 13)) * 60 + Number(f.at.slice(14, 16))).sort((a, b) => a - b);
+  if (mins.length < 3) return MEAL_TIMES[type].usual;
+  const m = Math.min(1435, Math.round(mins[Math.floor(mins.length / 2)] / 5) * 5);
+  return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+}
+
+/** Time to suggest for an entry: now if that fits the meal, otherwise (adding later) its usual time. */
+export function suggestMealTime(state, type, date, today, now) {
+  if (date !== today) return usualMealTime(state, type);
+  if (inMealTime(type, now)) return now;
+  const t = usualMealTime(state, type);
+  return t < now ? t : now;
+}
+
+/** Texts used most for this meal, newest first among equals. */
+export function frequentFood(state, type, n = 4) {
+  const seen = new Map();
+  sortedFood(state).filter((f) => f.type === type).slice(-120).forEach((f, i) => {
+    const k = f.text.trim().toLowerCase();
+    seen.set(k, { text: f.text.trim(), n: (seen.get(k)?.n || 0) + 1, i });
+  });
+  return [...seen.values()].sort((a, b) => b.n - a.n || b.i - a.i).slice(0, n).map((x) => x.text);
+}
+
+const freeId = (records, base) => {
+  let id = base;
+  for (let n = 2; records?.[id]; n++) id = `${base}-${n}`;
+  return id;
+};
+
+/** A changed record keeps its id and counts as new for the coach. */
+const changed = (old, values, now) => {
+  const { sharedAt, ...rest } = old;
+  return { ...rest, ...values, editedAt: now };
+};
+
+/** Builds a diary entry from the form ({ type, text, date, time }); with old it is an edit. */
+export function foodEntry(state, d, old = null, now = localISO()) {
+  const v = { at: timestampOf(d.date, d.time), type: d.type, text: d.text.trim() };
+  return old ? changed(old, v, now) : { id: freeId(state.foodLog, `f-${d.date}-${d.time.replace(':', '')}`), ...v };
+}
+
+// ---------- body measurements ----------
+
+export const MEASURE_KEYS = ['waistCm', 'weightKg', 'bodyFatPct'];
+export const sortedMeasurements = (state) => Object.values(state.measurements || {}).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+/** Builds a measurement from the form ({ date, waistCm, weightKg, bodyFatPct, note }); empty values are left out. */
+export function measurement(state, d, old = null, now = localISO()) {
+  const v = { date: d.date };
+  for (const k of MEASURE_KEYS) if (d[k] != null) v[k] = d[k];
+  if (d.note?.trim()) v.note = d.note.trim();
+  if (!old) return { id: freeId(state.measurements, `m-${d.date}`), ...v };
+  const rest = { ...old };
+  for (const k of [...MEASURE_KEYS, 'note']) delete rest[k];
+  return changed(rest, v, now);
+}
+
+/** Points of one value for the chart (oldest first), each with the average of the 4 weeks up to it. */
+export function measureSeries(state, key) {
+  const list = sortedMeasurements(state).filter((m) => m[key] != null);
+  return list.map((m) => {
+    const from = addDays(m.date, -27);
+    const win = list.filter((x) => x.date >= from && x.date <= m.date);
+    return { date: m.date, value: m[key], avg: Math.round((win.reduce((a, x) => a + x[key], 0) / win.length) * 10) / 10 };
+  });
+}
+
 // ---------- export ----------
 
 /** App trainings the coach has not got yet (oldest first). */
@@ -871,28 +1011,35 @@ export function unsharedSessions(state) {
   return Object.values(state.sessions).filter((s) => s.source === 'app' && !s.sharedAt).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
 }
 
-/** Marks sessions as sent to the coach; returns the changed records. */
-export function markShared(state, ids, at = localISO()) {
+/** Marks records (trainings, or another store's) as sent to the coach; returns the changed ones. */
+export function markShared(state, ids, at = localISO(), store = 'sessions') {
   const out = [];
   for (const id of ids) {
-    const s = state.sessions[id];
+    const s = state[store][id];
     if (!s || s.sharedAt) continue;
-    state.sessions[id] = { ...s, sharedAt: at };
-    out.push(state.sessions[id]);
+    state[store][id] = { ...s, sharedAt: at };
+    out.push(state[store][id]);
   }
   return out;
 }
 
+/** Is there anything for the coach in this export besides plans and exercises? */
+export const hasNews = (file) => [file.sessions, file.foodLog, file.measurements].some((l) => l?.length);
+
 /**
  * Builds an export file.
- * opts.from: only sessions on/after this date; opts.sessionIds: only these; opts.unshared: only
- * trainings not yet sent to the coach; opts.full: everything (backup).
+ * opts.from: only trainings, diary entries and measurements on/after this date; opts.sessionIds: only
+ * these trainings (no diary, no measurements); opts.unshared: only what the coach has not got yet;
+ * opts.full: everything (backup).
  */
 export function buildExport(state, opts = {}) {
   let sessions = Object.values(state.sessions).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
   if (opts.unshared) sessions = unsharedSessions(state);
   else if (opts.sessionIds) sessions = sessions.filter((s) => opts.sessionIds.includes(s.id));
   else if (opts.from) sessions = sessions.filter((s) => dateOf(s.startedAt) >= opts.from);
+  const pick = (list, day) => (opts.sessionIds ? [] : opts.unshared ? list.filter((x) => !x.sharedAt) : opts.from ? list.filter((x) => day(x) >= opts.from) : list);
+  const foodLog = pick(sortedFood(state), (f) => dateOf(f.at));
+  const measurements = pick(sortedMeasurements(state), (m) => m.date);
   const usedPlans = new Set(sessions.map((s) => s.planId).filter(Boolean));
   const plans = opts.full
     ? Object.values(state.plans)
@@ -912,12 +1059,13 @@ export function buildExport(state, opts = {}) {
     exportedAt: localISO(opts.now || new Date()),
     source: 'app',
   };
-  if (!opts.full && sessions.length) {
-    file.range = { from: opts.from || dateOf(sessions[0].startedAt), to: dateOf(sessions[sessions.length - 1].startedAt) };
-  }
+  const dates = [...sessions.map((s) => dateOf(s.startedAt)), ...foodLog.map((f) => dateOf(f.at)), ...measurements.map((m) => m.date)].sort();
+  if (!opts.full && dates.length) file.range = { from: opts.from || dates[0], to: dates[dates.length - 1] };
   file.exercises = exercises;
   file.plans = plans;
   // "sent to the coach" is the app's own bookkeeping: only the backup keeps it
-  file.sessions = opts.full ? sessions : sessions.map((s) => (s.sharedAt ? (({ sharedAt, ...rest }) => rest)(s) : s));
+  const own = (l) => (opts.full ? l : l.map((s) => (s.sharedAt ? (({ sharedAt, ...rest }) => rest)(s) : s)));
+  file.sessions = own(sessions);
+  if (!opts.sessionIds) { file.foodLog = own(foodLog); file.measurements = own(measurements); }
   return file;
 }

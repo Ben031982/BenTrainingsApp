@@ -1,8 +1,8 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.1.1, 11.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 2.4, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
-Diese Datei beschreibt, wie die Trainings-App Pläne und Trainings als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
+Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
 1. **neue Trainingspläne** im App-Format erzeugen,
 2. **Exporte aus der App lesen** und auswerten,
@@ -43,7 +43,9 @@ Alle Dateien haben denselben Rahmen. Je nach Zweck sind nur einige Abschnitte ge
   "range": { "from": "2026-11-08", "to": "2026-12-06" },
   "exercises": [],
   "plans": [],
-  "sessions": []
+  "sessions": [],
+  "foodLog": [],
+  "measurements": []
 }
 ```
 
@@ -53,19 +55,21 @@ Alle Dateien haben denselben Rahmen. Je nach Zweck sind nur einige Abschnitte ge
 | `version` | ja | immer `1` |
 | `exportedAt` | ja | Zeitpunkt, an dem die Datei erzeugt wurde |
 | `source` | ja | Wer die Datei erzeugt hat: `"app"`, `"fitnesscoach"` oder `"gainsfire"` |
-| `range` | nein | Zeitraum der enthaltenen Trainings (nur in App-Exporten) |
+| `range` | nein | Zeitraum der enthaltenen Trainings, Tagebucheinträge und Messungen (nur in App-Exporten) |
 | `exercises` | nein | Übungskatalog, siehe Abschnitt 3 |
 | `plans` | nein | Trainingspläne, siehe Abschnitt 4 |
 | `sessions` | nein | Absolvierte Trainings, siehe Abschnitt 5 |
+| `foodLog` | nein | Ernährungstagebuch, siehe Abschnitt 5a |
+| `measurements` | nein | Körpermessungen, siehe Abschnitt 5b |
 
 Wofür welche Abschnitte gebraucht werden:
 
-| Zweck | `exercises` | `plans` | `sessions` |
-|---|---|---|---|
-| Neuer Plan vom Fitnesscoach | alle Übungen des Plans | der neue Plan | – |
-| Export für die Auswertung | alle vorkommenden Übungen | alle aktiven Pläne | Trainings im Zeitraum |
-| Gainsfire-Umwandlung | alle vorkommenden Übungen | – | die alten Trainings |
-| Komplettsicherung | alle | alle | alle |
+| Zweck | `exercises` | `plans` | `sessions` | `foodLog`, `measurements` |
+|---|---|---|---|---|
+| Neuer Plan vom Fitnesscoach | alle Übungen des Plans | der neue Plan | – | – |
+| Export für die Auswertung | alle vorkommenden Übungen | alle aktiven Pläne | Trainings im Zeitraum | Einträge im Zeitraum |
+| Gainsfire-Umwandlung | alle vorkommenden Übungen | – | die alten Trainings | – |
+| Komplettsicherung | alle | alle | alle | alle |
 
 ---
 
@@ -338,6 +342,60 @@ Ausdauer-Einträge zählen in der App nicht als Sätze und fließen nicht in Vol
 
 ---
 
+## 5a. `foodLog` – Ernährungstagebuch
+
+Mehrere Einträge pro Tag, in Alltagssprache mit ungefährer Menge. Es gibt absichtlich keine Kalorien, keine Gewichte und keine Lebensmittel-Datenbank.
+
+```json
+{
+  "id": "f-2026-12-16-1245",
+  "at": "2026-12-16T12:45:00+01:00",
+  "type": "lunch",
+  "text": "Teller Nudeln, kleiner Salat"
+}
+```
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `id` | ja | `f-JJJJ-MM-TT-hhmm`, bei mehreren in derselben Minute mit `-2`, `-3`. Bleibt gleich, auch wenn Datum oder Uhrzeit später geändert werden; maßgeblich ist immer `at`. |
+| `at` | ja | Zeitpunkt des Essens oder Trinkens, ISO 8601 mit Zeitzone Europe/Berlin |
+| `type` | ja | `breakfast` (Frühstück), `lunch` (Mittag), `dinner` (Abend), `snack` (Snack), `drink` (Getränk) |
+| `text` | ja | Freitext mit grober Menge, z. B. „halbe Tüte Chips“ |
+| `editedAt` | nein | Zeitpunkt der letzten nachträglichen Änderung |
+
+**Uhrzeit:** Beim Nachtragen schlägt die App die übliche Zeit der Mahlzeit vor. Die Uhrzeit ist deshalb ein guter Anhaltspunkt, aber nicht immer auf die Minute genau. Fehlt eine Mahlzeit, kann sie ausgefallen oder nicht eingetragen sein.
+
+---
+
+## 5b. `measurements` – Körpermessungen
+
+Etwa einmal pro Woche, höchstens eine Messung pro Tag. Einzelne Werte dürfen fehlen, mindestens einer ist angegeben.
+
+```json
+{
+  "id": "m-2026-12-13",
+  "date": "2026-12-13",
+  "weightKg": 84.6,
+  "bodyFatPct": 23.1,
+  "waistCm": 95,
+  "note": "nach Feier"
+}
+```
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `id` | ja | `m-JJJJ-MM-TT`. Bleibt gleich, auch wenn das Datum später geändert wird; maßgeblich ist immer `date`. |
+| `date` | ja | Tag der Messung, `JJJJ-MM-TT` |
+| `weightKg` | nein | Körpergewicht in kg |
+| `bodyFatPct` | nein | Körperfett in Prozent |
+| `waistCm` | nein | Bauchumfang in cm |
+| `note` | nein | Besonderheiten, z. B. „nach Feier“ oder „Uhrzeit abweichend“. Hilft, Ausreißer einzuordnen. |
+| `editedAt` | nein | Zeitpunkt der letzten nachträglichen Änderung |
+
+Die App zeigt Bauchumfang und Gewicht als Kurven, Körperfett als Punkte mit dem Schnitt der letzten 4 Wochen als Linie. Der Schnitt steht nicht im Export.
+
+---
+
 ## 6. Wie die App die Daten nutzt
 
 Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der App richtig ankommen.
@@ -370,9 +428,11 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - **Übungen** werden über `id` zusammengeführt. Eine neue `id` legt eine neue Übung an. Eine vorhandene `id` aktualisiert `name`, `load`, `stepKg`, `aliases` und `note`. Fehlen `setup` oder `image`, bleiben die Werte in der App erhalten.
 - **Grafikkatalog** (`"source": "grafikkatalog"`): setzt bei vorhandenen Übungen nur das Bild und füllt eine leere `note`. Name, Gewichtsart, Einstellung und eigene Notizen bleiben. Fehlende Übungen legt er komplett an.
 - **Bilder im Export:** Der Export für den Fitnesscoach enthält keine `image`-Felder, nur die Sicherung.
-- **Gesendet-Vermerk:** Die App merkt sich je Training, wann es an den Coach ging (`sharedAt`). Das Feld steht nur in der Sicherung, nicht im Export für den Fitnesscoach.
+- **Gesendet-Vermerk:** Die App merkt sich je Training, Tagebucheintrag und Messung, wann sie an den Coach gingen (`sharedAt`). Das Feld steht nur in der Sicherung, nicht im Export für den Fitnesscoach.
 - **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete **desselben Bereichs** ins Archiv sollen; ein neues Gym-Paket lässt also z. B. „Ausdauer zuhause“ aktiv. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
+- **Tagebucheinträge und Messungen** (`foodLog`, `measurements`) mit einer `id`, die es schon gibt, **ersetzen** den vorhandenen Eintrag vollständig: Felder, die in der neuen Fassung fehlen, sind danach weg. Gib also immer den ganzen Eintrag aus. Die Vorschau zeigt, wie viele neu sind und wie viele ersetzt werden. Einträge löschen kann nur Ben in der App.
+- Eine Datei darf auch nur `foodLog` oder `measurements` enthalten.
 - Ordnet die App eine `exerciseId` keinem Katalogeintrag zu, lehnt sie die Datei mit einer Meldung ab. Deshalb muss jede verwendete Übung im Abschnitt `exercises` stehen.
 
 ---
@@ -401,13 +461,15 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 ### 8.3 Export auswerten
 
-Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings, die du noch nicht bekommen hast, und Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Ein nachträglich geändertes Training (`editedAt`) kommt dabei ein zweites Mal mit derselben `id`: Die neue Fassung ersetzt die alte. Sinnvolle Auswertungen:
+Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings, Tagebucheinträge und Messungen, die du noch nicht bekommen hast, und Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Was nachträglich geändert wurde (`editedAt`), kommt dabei ein zweites Mal mit derselben `id`: Die neue Fassung ersetzt die alte. Sinnvolle Auswertungen:
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2) und je Woche
 - `effort`: Häufen sich „am Limit“ oder „locker“? Daraus Empfehlungen für Gewicht oder Wiederholungsbereich ableiten
 - Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`, nur für Gym), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
 - Muskelkater (`soreness`) und Tagesform (`energy`): Hängen schwache Trainings mit hohem Muskelkater oder schlechter Tagesform zusammen? Fehlen die Felder, hat Ben die Abfrage übersprungen; nicht nachfragen
 - echte Pausen aus den `at`-Zeitpunkten
+- Ernährungstagebuch (`foodLog`): Muster statt Kalorien, z. B. Regelmäßigkeit, Snacks am Abend, Eiweißquellen, Getränke. Mengen nicht in Gramm oder Kalorien umrechnen
+- Messungen (`measurements`): Bauchumfang ist der wichtigste Wert, Gewicht der zweite. Körperfett von der Waage schwankt stark, deshalb den Schnitt über 4 Wochen betrachten. `note` vor der Bewertung lesen
 - Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)
 

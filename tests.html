@@ -486,7 +486,7 @@ try {
   const nt = { meta: { nextTraining: { date: '2026-12-18', time: '17:00' } } };
   eq('Termin gilt bis zum Ende des Tages', [M.plannedNext(nt, '2026-12-17')?.date, M.plannedNext(nt, '2026-12-18')?.date, M.plannedNext(nt, '2026-12-19')], ['2026-12-18', '2026-12-18', null]);
   eq('Ohne Termin: null', M.plannedNext({ meta: {} }, '2026-12-18'), null);
-  yes('Zeitpunkt für den Kalender', /^2027-01-05T17:30:00[+-]\d{2}:\d{2}$/.test(M.timestampOf('2027-01-05', '17:30')), M.timestampOf('2027-01-05', '17:30'));
+  yes('Zeitpunkt mit Zeitzone', /^2027-01-05T17:30:00[+-]\d{2}:\d{2}$/.test(M.timestampOf('2027-01-05', '17:30')), M.timestampOf('2027-01-05', '17:30'));
 
   // exercise pictures (graphics catalog)
   const gk = await load('grafiken/uebungsbilder.json');
@@ -516,6 +516,83 @@ try {
   yes('Export für Coach ohne Bilder', M.buildExport(sg).exercises.every((e) => !('image' in e)));
   yes('Sicherung mit Bildern', M.buildExport(sg, { full: true }).exercises.some((e) => e.image));
   yes('Export lässt Bild im Speicher', sg.exercises['beinpresse'].image?.startsWith('<svg'));
+
+  // v2.4: food diary and body measurements (all values made up)
+  {
+    const frame = (x) => ({ format: 'trainingsapp', version: 1, exportedAt: '2026-12-16T20:00:00+01:00', source: 'app', ...x });
+    const lunch = { id: 'f-2026-12-16-1245', at: '2026-12-16T12:45:00+01:00', type: 'lunch', text: 'Teller Nudeln' };
+    const meas = { id: 'm-2026-12-13', date: '2026-12-13', weightKg: 80.5, bodyFatPct: 20.1, waistCm: 90, note: 'nach Feier' };
+    const bad = (x) => !M.validateFile(frame(x)).ok;
+    yes('Datei nur mit Tagebuch ist gültig', M.validateFile(frame({ foodLog: [lunch] })).ok);
+    yes('Datei nur mit Messungen ist gültig', M.validateFile(frame({ measurements: [meas] })).ok);
+    yes('Leere Datei bleibt ungültig', bad({ foodLog: [], measurements: [] }));
+    yes('Tagebuch: falsche Art', bad({ foodLog: [{ ...lunch, type: 'mittag' }] }));
+    yes('Tagebuch: ohne Text', bad({ foodLog: [{ ...lunch, text: ' ' }] }));
+    yes('Tagebuch: Zeitpunkt ohne Zeitzone', bad({ foodLog: [{ ...lunch, at: '2026-12-16T12:45:00' }] }));
+    yes('Tagebuch: doppelte id in der Datei', bad({ foodLog: [lunch, lunch] }));
+    yes('Messung: nur ein Wert reicht', M.validateFile(frame({ measurements: [{ id: 'm-1', date: '2026-12-13', waistCm: 90 }] })).ok);
+    yes('Messung: ohne Wert', bad({ measurements: [{ id: 'm-1', date: '2026-12-13', note: 'x' }] }));
+    yes('Messung: Wert als Text', bad({ measurements: [{ ...meas, weightKg: '80,5' }] }));
+    yes('Messung: Datum gibt es nicht', bad({ measurements: [{ ...meas, date: '2026-02-30' }] }));
+    yes('Messung: Notiz muss Text sein', bad({ measurements: [{ ...meas, note: 5 }] }));
+
+    const sf = { ...fresh(), foodLog: {}, measurements: {} };
+    const imp = (x, st = sf) => { const v = M.validateFile(frame(x), new Set(Object.keys(st.exercises))); return [M.planImport(st, v.data), M.applyImport(st, v.data)]; };
+    const [p1, r1] = imp({ foodLog: [lunch], measurements: [meas] });
+    eq('Import: Vorschau zählt neue', [p1.food, p1.measure], [{ added: 1, replaced: 0 }, { added: 1, replaced: 0 }]);
+    eq('Import: wird gespeichert', [r1.foodLog.length, r1.measurements.length], [1, 1]);
+    const [p2] = imp({ foodLog: [{ ...lunch, text: 'Teller Reis' }], measurements: [{ id: meas.id, date: meas.date, waistCm: 91 }] });
+    eq('Import: gleiche id wird ersetzt', [p2.food, Object.keys(sf.foodLog).length, sf.foodLog[lunch.id].text], [{ added: 0, replaced: 1 }, 1, 'Teller Reis']);
+    eq('Import: alte Werte der Messung bleiben nicht stehen', sf.measurements[meas.id], { id: meas.id, date: meas.date, waistCm: 91 });
+    yes('Import ohne neue Listen geht weiter', M.applyImport(fresh(), M.validateFile(w12).data).plans.length > 0);
+    const sc = fresh();
+    M.applyImport(sc, M.validateFile(frame({ source: 'fitnesscoach', foodLog: [lunch] })).data);
+    yes('Vom Coach importiert: muss nicht zurück', !!sc.foodLog[lunch.id].sharedAt);
+
+    const d = { type: 'dinner', text: ' Suppe ', date: '2026-12-16', time: '19:05' };
+    const f1 = M.foodEntry(sf, d);
+    eq('Neuer Eintrag', [f1.id, f1.type, f1.text, f1.at.slice(0, 16)], ['f-2026-12-16-1905', 'dinner', 'Suppe', '2026-12-16T19:05']);
+    sf.foodLog[f1.id] = f1;
+    eq('Zwei in derselben Minute', M.foodEntry(sf, d).id, 'f-2026-12-16-1905-2');
+    eq('Tag: nach Uhrzeit sortiert', M.foodOfDay(sf, '2026-12-16').map((f) => f.id), [lunch.id, f1.id]);
+    M.markShared(sf, [f1.id], '2026-12-16T20:00:00+01:00', 'foodLog');
+    eq('Export „Neue“: nur Ungesendetes', M.buildExport(sf, { unshared: true }).foodLog.map((f) => f.id), [lunch.id]);
+    const f2 = M.foodEntry(sf, { ...d, time: '18:30' }, sf.foodLog[f1.id], '2026-12-16T21:00:00+01:00');
+    eq('Bearbeiten: id bleibt, ist wieder neu', [f2.id, f2.at.slice(11, 16), f2.editedAt, f2.sharedAt], [f1.id, '18:30', '2026-12-16T21:00:00+01:00', undefined]);
+
+    const m1 = M.measurement(sf, { date: '2026-12-06', weightKg: 81, note: ' ' });
+    eq('Messung: leere Felder fehlen', m1, { id: 'm-2026-12-06', date: '2026-12-06', weightKg: 81 });
+    sf.measurements[m1.id] = m1;
+    const m2 = M.measurement(sf, { date: '2026-12-07', waistCm: 92 }, m1, '2026-12-16T21:00:00+01:00');
+    eq('Messung bearbeiten: geleerter Wert verschwindet', m2, { id: 'm-2026-12-06', date: '2026-12-07', waistCm: 92, editedAt: '2026-12-16T21:00:00+01:00' });
+
+    const exp = M.buildExport(sf, { from: '2026-12-10' });
+    eq('Export: Zeitraum gilt für alles', [exp.foodLog.length, exp.measurements.map((m) => m.id), exp.range], [2, [meas.id], { from: '2026-12-10', to: '2026-12-16' }]);
+    yes('Export ohne sharedAt, Sicherung mit', exp.foodLog.every((f) => !f.sharedAt) && M.buildExport(sf, { full: true }).foodLog.some((f) => f.sharedAt));
+    yes('Einzelnes Training teilen: ohne Tagebuch', !('foodLog' in M.buildExport(sf, { sessionIds: ['x'] })));
+    const back = fresh();
+    const full = M.buildExport(sf, { full: true });
+    M.applyImport(back, M.validateFile(full).data);
+    eq('Sicherung stellt alles wieder her', [M.sortedFood(back), M.sortedMeasurements(back)], [M.sortedFood(sf), M.sortedMeasurements(sf)]);
+
+    eq('Art nach Uhrzeit', ['07:30', '12:40', '15:30', '19:00', '23:30'].map(M.mealAt), ['breakfast', 'lunch', 'snack', 'dinner', 'snack']);
+    const T = '2026-12-16';
+    const sug = (type, now, date = T, st = fresh()) => M.suggestMealTime(st, type, date, T, now);
+    eq('Uhrzeit: passt zur Art, also jetzt', sug('lunch', '12:40'), '12:40');
+    eq('Uhrzeit: Mittag abends nachgetragen', sug('lunch', '21:00'), '12:30');
+    eq('Uhrzeit: nichts in der Zukunft', sug('dinner', '10:00'), '10:00');
+    eq('Uhrzeit: Snack ist jetzt', sug('snack', '21:00'), '21:00');
+    eq('Uhrzeit: anderer Tag', sug('breakfast', '21:00', '2026-12-15'), '08:00');
+    const us = { foodLog: Object.fromEntries(['13:02', '13:11', '13:29'].map((t, i) => [i, { id: String(i), at: `2026-12-1${i}T${t}:00+01:00`, type: 'lunch', text: i === 1 ? 'Salat' : 'Suppe' }])) };
+    eq('Uhrzeit: lernt deine übliche Zeit', sug('lunch', '21:00', T, us), '13:10');
+    eq('Häufige Einträge', M.frequentFood(us, 'lunch'), ['Suppe', 'Salat']);
+    eq('Nachtragen: erste fehlende Mahlzeit', [M.missingMeal(us, '2026-12-09'), M.missingMeal({ foodLog: { a: { at: '2026-12-09T08:00:00+01:00', type: 'breakfast' } } }, '2026-12-09')], ['breakfast', 'lunch']);
+
+    const series = { measurements: Object.fromEntries([['2026-11-01', 24], ['2026-11-15', 22], ['2026-11-28', 23], ['2026-11-29', null]].map(([date, v]) => [date, { id: date, date, ...(v ? { bodyFatPct: v } : { waistCm: 90 }) }])) };
+    eq('Schnitt über 4 Wochen', M.measureSeries(series, 'bodyFatPct').map((p) => p.avg), [24, 23, 23]);
+    series.measurements.x = { id: 'x', date: '2026-11-29', bodyFatPct: 24 };
+    eq('Schnitt: älter als 4 Wochen zählt nicht mehr', M.measureSeries(series, 'bodyFatPct').at(-1).avg, 23);
+  }
 
   yes('localISO hat Zeitzone', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(M.localISO()));
   eq('Session-ID ohne Kollision', M.newSessionId({ sessions: { 's-2026-12-06-1800': {} } }, new Date(2026, 11, 6, 18, 0)), 's-2026-12-06-1800-2');

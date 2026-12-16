@@ -1,11 +1,11 @@
 // User interface: views are rendered as HTML strings, events are handled by delegation (data-act).
 import * as M from './model.js';
 import * as DB from './db.js';
-import { unlockAudio, beep, keepAwake, shortcutUrl, eventUrl, wakeLockSupported } from './timer.js';
+import { unlockAudio, beep, keepAwake, shortcutUrl, wakeLockSupported } from './timer.js';
 import { log, initLog, getLog, clearLog, logText, isStandalone, APP_VERSION } from './log.js';
 
 const S = {
-  exercises: {}, plans: {}, sessions: {}, meta: {},
+  exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, meta: {},
   active: null,          // training in progress
   view: 'plans', sub: null,
   histTab: 'sess', open: {}, exportRange: 'new', cardioMetric: 'minutes',
@@ -15,8 +15,12 @@ const S = {
   modal: null, toast: null, pic: null,
   checkin: null,         // quick check before a training: { p, d, short, soreness, energy }
   planEdit: null,        // { planId, dayId, day (draft copy), open }
-  next: {},              // picking the next training date: { sheet, edit, other, skip, oldCal }
+  next: {},              // picking the next training date: { sheet, edit, other, skip }
   sessEdit: null,        // past training being edited: { id, draft (copy), orig (JSON), open }
+  diaryTab: 'food', day: null, // diary: food or body; the day shown (null = today)
+  food: { type: null, time: null, text: '' }, // quick entry; type and time stay null until picked by hand
+  foodEdit: null,        // diary entry being edited: { id, draft: { type, text, date, time }, orig (JSON) }
+  measEdit: null,        // measurement being added or edited: { id (null = new), draft (texts as typed), orig (JSON) }
   updateReady: false,    // a new version took over in the background; reload to use it
 };
 const $app = document.getElementById('app');
@@ -96,6 +100,7 @@ const slug = (s) => String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 
 const I = {
   plans: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 8h6M7 12h6"/></svg>',
   history: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16l5-6 4 3 5-8"/></svg>',
+  diary: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3h10a2 2 0 012 2v12H6a2 2 0 01-2-2z"/><path d="M4 14h12M8 7h4"/></svg>',
   data: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg>',
   more: '<svg width="22" height="22" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="15.5" cy="10" r="1.8"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
@@ -107,7 +112,7 @@ const I = {
 
 // ---------- settings and persistence ----------
 
-const settings = () => ({ sound: true, awake: true, shortcut: 'Satzpause', calShortcut: 'Training planen', calReady: false, ...(S.meta.settings || {}) });
+const settings = () => ({ sound: true, awake: true, shortcut: 'Satzpause', ...(S.meta.settings || {}) });
 const stepFor = (id) => S.meta.steps?.[id] ?? S.exercises[id]?.stepKg ?? M.DEFAULT_STEP;
 
 async function setMeta(key, value) {
@@ -285,22 +290,18 @@ function nextText(n) {
   const days = M.dayDiff(M.localDate(), n.date);
   return `${days === 0 ? 'heute' : days === 1 ? 'morgen' : `${WD[p.wd]}, ${p.d}.${p.m}.`} · ${n.time}`;
 }
-const calKey = (n) => `${n.date}T${n.time}`;
 
-/** Suggested days plus "Anderer Tag", or the chosen day with time and calendar button. Used on the finish screen and in the sheet. */
+/** Suggested days plus "Anderer Tag", or the chosen day with its time. Used on the finish screen and in the sheet. */
 function nextPicker() {
   const n = M.plannedNext(S);
-  const old = n ? (n.cal && n.cal !== calKey(n) ? n.cal : null) : S.next.oldCal;
-  const oldHint = old ? `<p class="m small nexthint">Der alte Termin am ${fmtShort(old)} steht noch im Kalender. Den löschst du dort selbst.</p>` : '';
   if (n && !S.next.edit) {
     return `<div class="ah"><b>${esc(nextText(n))}</b><button class="linklike small acc" data-act="nextedit">Anderer Tag</button></div>
-      <label class="nexttime"><span class="lbl">Uhrzeit</span><input class="field" type="time" data-change="nexttime" value="${esc(n.time)}"></label>
-      <button class="btn ${n.cal === calKey(n) ? '' : 'p'}" data-act="nextcal">${n.cal === calKey(n) ? 'Nochmal in den Kalender' : 'In den Kalender eintragen'}</button>${oldHint}`;
+      <label class="nexttime"><span class="lbl">Uhrzeit</span><input class="field" type="time" data-change="nexttime" value="${esc(n.time)}"></label>`;
   }
   const other = S.next.other;
   return `<div class="row3">${M.nextDates().map((d) => { const p = dparts(d); return `<button class="btn day" data-act="nextpick" data-d="${d}"><span>${WD[p.wd]}</span><span>${p.d}.${p.m}.</span></button>`; }).join('')}
       <button class="btn day" data-act="nextother" aria-expanded="${!!other}"><span>Anderer</span><span>Tag</span></button></div>
-    ${other ? `<div class="nextday"><input id="nextday" class="field" type="date" min="${M.localDate()}" value="${esc(n?.date || M.addDays(M.localDate(), 1))}" aria-label="Anderer Tag"><button class="btn p" data-act="nexttake">Übernehmen</button></div>` : ''}${oldHint}`;
+    ${other ? `<div class="nextday"><input id="nextday" class="field" type="date" min="${M.localDate()}" value="${esc(n?.date || M.addDays(M.localDate(), 1))}" aria-label="Anderer Tag"><button class="btn p" data-act="nexttake">Übernehmen</button></div>` : ''}`;
 }
 
 function renderNextSheet() {
@@ -311,12 +312,9 @@ function renderNextSheet() {
     ${M.plannedNext(S) ? '<button class="linklike small" data-act="nextclear">Termin entfernen</button>' : ''}</div>`;
 }
 
-/** Keeps "cal" (what was handed to the calendar), so a moved date can point out the old entry there. */
 async function setNext(date, time) {
   const prev = M.plannedNext(S);
   const n = { date, time: time || prev?.time || M.usualTime(gymSessions()) };
-  const cal = prev?.cal || S.next.oldCal;
-  if (cal) n.cal = cal;
   S.next = { sheet: S.next.sheet };
   await setMeta('nextTraining', n);
   log('info', 'Nächstes Training festgelegt', { date: n.date, time: n.time });
@@ -798,13 +796,8 @@ async function finishTraining() {
     return;
   }
   log('info', 'Training abgeschlossen', { id: sess.id, sets: sess.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0), cardio: cardioSets(sess).length, left: sess.exercises.filter((x) => x.skipped).map((x) => x.exerciseId) });
-  const prev = M.plannedNext(S);
   S.next = {};
-  if (isMainArea(sess) && prev) {
-    // trained earlier than planned: the calendar may still hold the later date
-    if (prev.cal && M.dateOf(prev.cal) > M.localDate()) S.next.oldCal = prev.cal;
-    await setMeta('nextTraining', null);
-  }
+  if (isMainArea(sess)) await setMeta('nextTraining', null); // done: ask for a new date
   S.active = null;
   await saveActive();
   keepAwake(false);
@@ -860,7 +853,7 @@ function renderFinish() {
   // an increase that is also a new best is already in the card above
   rows.push(...sum.increases.filter((i) => !pbs.some((b) => b.name === i.name)).map((i) => `<div class="li"><span>${esc(i.name)}</span><span>${kg(i.from)} → ${kg(i.to)} kg</span></div>`));
   if (sum.hard) rows.push(`<div class="li"><span class="m">„am Limit“</span><span class="m">${plural(sum.hard, 'Satz', 'Sätze')}</span></div>`);
-  if (sum.skipped.length) rows.push(`<div class="li"><span class="m">Nicht gemacht</span><span class="m">${esc(sum.skipped.join(', '))}</span></div>`);
+  if (sum.skipped.length) rows.push(`<div class="li"><span class="m nowrap">Nicht gemacht</span><span class="m taright">${esc(sum.skipped.join(', '))}</span></div>`);
   if (rows.length) h += `<div class="card list">${rows.join('')}</div>`;
   // other areas are optional and have no dates
   if (isMainArea(s) && !S.next.skip) {
@@ -1005,6 +998,9 @@ function drawCharts() {
   for (const svg of $app.querySelectorAll('svg[data-chart]')) {
     const pts = JSON.parse(svg.dataset.chart);
     const unit = svg.dataset.unit || 'kg';
+    const minSpan = +svg.dataset.span || 5; // smallest range of the axis, so tiny changes don't look huge
+    const color = svg.dataset.color || 'var(--acc)';
+    const trend = pts.some((p) => p.avg != null); // single values as grey points, their average as the line
     const W = svg.clientWidth || 300;
     const H = svg.clientHeight || 160;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -1012,7 +1008,7 @@ function drawCharts() {
     const L = 44, R = 16, T = 18, B = 26;
     let lo = Math.min(...pts.map((p) => p.w));
     let hi = Math.max(...pts.map((p) => p.w));
-    if (hi - lo < 5) { const mid = (hi + lo) / 2; lo = mid - 2.5; hi = mid + 2.5; }
+    if (hi - lo < minSpan) { const mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
     const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
     const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
     const X = (t) => (t1 === t0 ? L + (W - L - R) / 2 : L + ((t - t0) / (t1 - t0)) * (W - L - R));
@@ -1021,12 +1017,12 @@ function drawCharts() {
     const ticks = [];
     for (let v = Math.ceil(lo / stepT) * stepT; v <= hi; v += stepT) ticks.push(M.roundKg(v));
     let s = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#262a30"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
-    if (pts.length > 1) s += `<polyline points="${pts.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="#4a4f57" stroke-dasharray="3 4"/>`;
+    if (pts.some((p) => p.gf) && pts.length > 1) s += `<polyline points="${pts.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="#4a4f57" stroke-dasharray="3 4"/>`;
     const app = pts.filter((p) => !p.gf);
-    if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
-    s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="4.5" fill="${p.gf ? '#6b7078' : 'var(--acc)'}"/>`).join('');
+    if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(trend ? p.avg : p.w)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5"/>`;
+    s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="${svg.dataset.span ? 3.5 : 4.5}" fill="${p.gf ? '#6b7078' : trend ? '#9aa0a7' : color}"/>`).join('');
     const lp = pts[pts.length - 1];
-    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
+    if (!svg.dataset.span) s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
     s += `<text x="${L}" y="${H - 6}" fill="#8a9097" font-size="12">${fmtShort(pts[0].d)}</text>`;
     if (pts.length > 1) s += `<text x="${W - R}" y="${H - 6}" text-anchor="end" fill="#8a9097" font-size="12">${fmtShort(lp.d)}</text>`;
     svg.innerHTML = s;
@@ -1128,10 +1124,158 @@ async function saveSessEdit() {
   toast('Gespeichert – jetzt an Coach senden');
 }
 
+// ---------- views: diary (food, body) ----------
+
+const diaryDay = () => S.day || M.localDate();
+const nowTime = () => M.localISO().slice(11, 16);
+const emptyFood = (text = '') => ({ type: null, time: null, text });
+/** Type and time of the quick entry: picked by hand, or suggested (by the clock, or for an entry added later). */
+function foodDraft(shown = null) {
+  const f = S.food;
+  const today = M.localDate();
+  const date = diaryDay();
+  const type = f.type || (f.time ? M.mealAt(f.time) : shown || (date === today ? M.mealAt(nowTime()) : M.missingMeal(S, date)));
+  return { type, date, time: f.time || M.suggestMealTime(S, type, date, today, nowTime()), text: f.text };
+}
+const mealChips = (on, act) => `<div class="meals" role="group" aria-label="Art">${M.MEALS.map((t) => `<button class="chip ${t === on ? 'on' : ''}" data-act="${act}" data-t="${t}" aria-pressed="${t === on}">${M.MEAL_LABEL[t]}</button>`).join('')}</div>`;
+
+function renderDiary() {
+  const body = S.diaryTab === 'body';
+  const n = nNews();
+  return `<header class="ah"><h1>Tagebuch</h1></header>
+    <div class="seg"><button class="${body ? '' : 'on'}" data-act="diarytab" data-t="food">Essen</button><button class="${body ? 'on' : ''}" data-act="diarytab" data-t="body">Körper</button></div>
+    ${body ? renderBody() : renderFood()}
+    ${n ? `<button class="btn g" data-act="sendcoach">An Coach senden (${n} neu)</button>` : ''}`;
+}
+
+function renderFood() {
+  const d = foodDraft();
+  S.food.shown = d.type; // what is saved is what the chips show, even if the clock moves on
+  const today = M.localDate();
+  const ago = M.dayDiff(d.date, today);
+  const guessed = !S.food.time && !(d.date === today && d.time === nowTime());
+  const often = M.frequentFood(S, d.type);
+  const list = M.foodOfDay(S, d.date);
+  return `<div class="daynav"><button data-act="fday" data-n="-1" aria-label="Tag zurück">‹</button>
+      <span><b>${ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : fmtDayLong(d.date)}</b>${ago <= 1 ? ` <span class="m small">${fmtDayLong(d.date)}</span>` : ''}${ago > 0 ? '<br><button class="linklike small acc" data-act="ftoday">Zurück zu heute</button>' : ''}</span>
+      <button data-act="fday" data-n="1" aria-label="Tag vor" ${ago <= 0 ? 'disabled' : ''}>›</button></div>
+    <section class="card stackc">${mealChips(d.type, 'ftype')}
+      <input id="ftext" class="field" data-bind="food" value="${esc(d.text)}" maxlength="300" placeholder="z. B. halbe Tüte Chips" aria-label="Was und ungefähr wie viel" autocomplete="off" enterkeyhint="done">
+      ${often.length ? `<div class="often">${often.map((t) => `<button class="chip" data-act="foften" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+      <div class="foodrow"><input class="field" type="time" data-change="ftime" value="${d.time}" aria-label="Uhrzeit"><button class="btn p" data-act="fsave">Speichern</button></div>
+      ${guessed ? `<span class="m small">${d.time} Uhr ist ein Vorschlag für ${M.MEAL_LABEL[d.type]}. Zum Ändern auf die Uhrzeit tippen.</span>` : ''}
+    </section>
+    ${list.length ? `<div class="card list">${list.map((f) => `<button class="li tap foodli" data-act="fedit" data-id="${esc(f.id)}"><span class="m">${fmtTime(f.at)}</span><span class="grow">${esc(f.text)}<br><span class="m small">${M.MEAL_LABEL[f.type]}</span></span><span class="m">›</span></button>`).join('')}</div>`
+      : '<p class="m small center">Noch nichts eingetragen.</p>'}`;
+}
+
+function renderFoodEdit() {
+  const e = S.foodEdit;
+  if (!e) { S.view = 'diary'; return renderDiary(); }
+  const d = e.draft;
+  return `<button class="linklike acc back" data-act="fecancel">‹ Tagebuch</button>
+    <h1 class="h1s">Eintrag bearbeiten</h1>
+    ${mealChips(d.type, 'fetype')}
+    <label class="lbl" for="fetext">Was und ungefähr wie viel</label>
+    <textarea id="fetext" class="ta" data-bind="fetext" maxlength="300">${esc(d.text)}</textarea>
+    <div class="row2"><label class="stackl"><span class="lbl">Datum</span><input class="field" type="date" max="${M.localDate()}" data-change="feval" data-k="date" value="${esc(d.date)}"></label>
+      <label class="stackl"><span class="lbl">Uhrzeit</span><input class="field" type="time" data-change="feval" data-k="time" value="${esc(d.time)}"></label></div>
+    <button class="btn p" data-act="fesave">Speichern</button>
+    <button class="btn danger" data-act="fedel">Löschen</button>`;
+}
+
+const MEASURE_UI = {
+  waistCm: { label: 'Bauchumfang', unit: 'cm', min: 40, max: 250, color: 'var(--acc)', span: 4 },
+  weightKg: { label: 'Gewicht', unit: 'kg', min: 30, max: 300, color: '#7fb2e5', span: 3 },
+  bodyFatPct: { label: 'Körperfett', unit: '%', min: 2, max: 70, color: 'var(--ok)', span: 3, trend: true },
+};
+const measureText = (m) => M.MEASURE_KEYS.filter((k) => m[k] != null).map((k) => `${kg(m[k])} ${MEASURE_UI[k].unit}`).join(' · ');
+
+function renderBody() {
+  const list = M.sortedMeasurements(S).reverse();
+  let h = '<button class="btn p" data-act="mnew">Neue Messung</button>';
+  if (!list.length) return `${h}<div class="card empty"><b>Noch keine Messungen</b><p class="m">Einmal pro Woche reicht, am besten immer am gleichen Tag und morgens. Einzelne Werte dürfen fehlen.</p></div>`;
+  for (const k of M.MEASURE_KEYS) {
+    const s = M.measureSeries(S, k);
+    if (!s.length) continue;
+    const u = MEASURE_UI[k];
+    const last = s[s.length - 1];
+    const pts = s.map((p) => ({ t: M.ms(`${p.date}T12:00:00Z`), d: p.date, w: p.value, ...(u.trend ? { avg: p.avg } : {}) }));
+    h += `<section class="card"><div class="ah"><b>${u.label}</b><span><b>${kg(last.value)} ${u.unit}</b>${list[0].date === last.date ? '' : ` <span class="m small">am ${fmtShort(last.date)}</span>`}</span></div>
+      ${s.length > 1 ? `<div class="mchart ${k === 'waistCm' ? 'main' : ''}"><svg data-chart="${esc(JSON.stringify(pts))}" data-unit="${u.unit}" data-span="${u.span}" data-color="${u.color}" role="img" aria-label="${u.label}, Verlauf"></svg></div>
+        ${u.trend ? `<span class="m small">Punkte: Messungen · Linie: Schnitt der letzten 4 Wochen, zuletzt ${kg(last.avg)} ${u.unit}</span>` : ''}` : '<span class="m small">Die Kurve beginnt ab der zweiten Messung.</span>'}</section>`;
+  }
+  return `${h}<div class="card list">${list.map((m) => `<button class="li tap" data-act="medit" data-id="${esc(m.id)}"><span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>`;
+}
+
+function renderMeasEdit() {
+  const e = S.measEdit;
+  if (!e) { S.view = 'diary'; return renderDiary(); }
+  const d = e.draft;
+  const before = M.sortedMeasurements(S).reverse().filter((m) => m.id !== e.id && m.date <= d.date);
+  const field = (k) => {
+    const u = MEASURE_UI[k];
+    const last = before.find((m) => m[k] != null);
+    return `<label class="mfield"><span><b>${u.label}</b>${last ? `<br><span class="m small">zuletzt ${kg(last[k])} ${u.unit}</span>` : ''}</span><span class="munit"><input class="field" inputmode="decimal" data-bind="mval" data-k="${k}" value="${esc(d[k])}" autocomplete="off"><span class="m">${u.unit}</span></span></label>`;
+  };
+  return `<button class="linklike acc back" data-act="mecancel">‹ Tagebuch</button>
+    <h1 class="h1s">${e.id ? 'Messung bearbeiten' : 'Neue Messung'}</h1>
+    <section class="card stackc">
+      <label class="mfield"><b>Datum</b><input class="field" type="date" max="${M.localDate()}" data-change="mdate" value="${esc(d.date)}"></label>
+      ${M.MEASURE_KEYS.map(field).join('')}
+      <span class="m small">Einzelne Werte dürfen leer bleiben.</span>
+    </section>
+    <label class="lbl" for="mnote">Notiz (optional)</label>
+    <input id="mnote" class="field" data-bind="mval" data-k="note" value="${esc(d.note)}" maxlength="200" placeholder="z. B. nach Feier, andere Uhrzeit" autocomplete="off">
+    <button class="btn p" data-act="mesave">Speichern</button>
+    ${e.id ? '<button class="btn danger" data-act="medel">Löschen</button>' : ''}`;
+}
+
+function backToDiary(key) { S[key] = null; S.view = 'diary'; render(); window.scrollTo(0, 0); }
+
+/** Back to the diary; asks first when something was changed. */
+function leaveEdit(key) {
+  const e = S[key];
+  if (!e || JSON.stringify(e.draft) === e.orig) return backToDiary(key);
+  modal({ title: 'Änderungen verwerfen?', text: 'Was du hier geändert hast, geht verloren.', buttons: [{ label: 'Verwerfen', style: 'danger', fn: () => backToDiary(key) }, { label: 'Weiter bearbeiten' }] });
+}
+
+/** Saves one diary entry or measurement; keeps the old one when writing fails. */
+async function saveRecord(store, rec, what) {
+  const old = S[store][rec.id];
+  S[store][rec.id] = rec;
+  if (await putRecords({ [store]: [rec] }, what)) return true;
+  if (old) S[store][rec.id] = old; else delete S[store][rec.id];
+  return false;
+}
+
+function askDelete(store, id, title, text, key) {
+  modal({
+    title, text: `${text} Das lässt sich nicht rückgängig machen.${S[store][id].sharedAt ? ' Der Coach hat den Eintrag schon.' : ''}`,
+    buttons: [{ label: 'Löschen', style: 'danger', fn: async () => {
+      try { await DB.deleteRecord(store, id); } catch (e) { log('error', 'Löschen fehlgeschlagen', { store, msg: e.message }); toast('Löschen fehlgeschlagen'); return; }
+      delete S[store][id];
+      log('info', 'Gelöscht', { id });
+      backToDiary(key);
+    } }, { label: 'Abbrechen' }],
+  });
+}
+
+/** Re-render that keeps the keyboard open when the text field was being used. */
+function renderKeepText() {
+  const typing = document.activeElement?.id === 'ftext';
+  render();
+  const el = typing && $app.querySelector('#ftext');
+  if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+}
+
 // ---------- send to the coach ----------
 
 /** The request that goes with the trainings, so the coach knows what to do. */
-function coachText(sessions) {
+function coachText(file) {
+  const sessions = file.sessions;
+  const diary = diaryText(file);
+  if (!sessions.length) return `Neu aus der App: ${diary}. Bitte auswerten: Was fällt dir auf, soll ich etwas ändern?${diaryAgain(file)}`;
   const first = sessions[0];
   const last = sessions[sessions.length - 1];
   const days = [...new Set(sessions.map((s) => s.dayName))].join(', ');
@@ -1145,22 +1289,49 @@ function coachText(sessions) {
   const edited = sessions.filter((s) => s.editedAt);
   const again = edited.length
     ? ` Nachträglich geändert: ${edited.map((s) => `${s.dayName} (${fmtShort(s.startedAt)})`).join(', ')}. Falls du es schon hast, bitte ersetzen (gleiche id), nicht doppelt zählen.` : '';
-  return `${what} Bitte auswerten: Passen Gewichte und Zielwerte, soll ich etwas ändern?${check}${again}`;
+  return `${what} Bitte auswerten: Passen Gewichte und Zielwerte, soll ich etwas ändern?${check}${again}${diary ? ` Außerdem dabei: ${diary}.${diaryAgain(file)}` : ''}`;
 }
 
-/** Remembers that these trainings are with the coach, so "An Coach senden" only sends new ones. */
-async function markSent(sessions) {
-  const before = sessions.map((s) => S.sessions[s.id]);
-  const recs = M.markShared(S, sessions.map((s) => s.id));
-  if (!recs.length) return;
-  if (!(await putRecords({ sessions: recs }, 'Als gesendet merken'))) for (const b of before) if (b) S.sessions[b.id] = b;
+/** "Ernährungstagebuch (foodLog, 12 Einträge, 8.12.–16.12.) und 1 Körpermessung (measurements)", or '' without either. */
+function diaryText({ foodLog = [], measurements = [] }) {
+  const parts = [];
+  if (foodLog.length) {
+    const [a, b] = [foodLog[0], foodLog[foodLog.length - 1]].map((f) => fmtShort(f.at));
+    parts.push(`Ernährungstagebuch (foodLog, ${plural(foodLog.length, 'Eintrag', 'Einträge')}, ${a === b ? a : `${a}–${b}`})`);
+  }
+  if (measurements.length) parts.push(`${plural(measurements.length, 'Körpermessung', 'Körpermessungen')} (measurements)`);
+  return parts.join(' und ');
+}
+const diaryAgain = ({ foodLog = [], measurements = [] }) => ([...foodLog, ...measurements].some((x) => x.editedAt)
+  ? ' Einträge mit editedAt habe ich nachträglich geändert: Falls du sie schon hast, bitte ersetzen (gleiche id).' : '');
+
+/** What an export contains: "2 Trainings · 12 Tagebucheinträge · 1 Messung". */
+const contentText = ({ sessions = [], foodLog = [], measurements = [] }) => [
+  sessions.length ? plural(sessions.length, 'Training', 'Trainings') : '',
+  foodLog.length ? plural(foodLog.length, 'Tagebucheintrag', 'Tagebucheinträge') : '',
+  measurements.length ? plural(measurements.length, 'Messung', 'Messungen') : '',
+].filter(Boolean).join(' · ');
+const countOf = (file) => ({ sessions: file.sessions.length, foodLog: file.foodLog?.length || 0, measurements: file.measurements?.length || 0 });
+const nNews = () => { const c = countOf(M.buildExport(S, { unshared: true })); return c.sessions + c.foodLog + c.measurements; };
+
+/** Remembers that the contents of this export are with the coach, so "An Coach senden" only sends what is new. */
+async function markSent(file) {
+  const groups = {};
+  const before = [];
+  const at = M.localISO();
+  for (const store of ['sessions', 'foodLog', 'measurements']) {
+    const ids = (file[store] || []).map((x) => x.id);
+    for (const id of ids) before.push([store, id, S[store][id]]);
+    groups[store] = M.markShared(S, ids, at, store);
+  }
+  if (!(await putRecords(groups, 'Als gesendet merken'))) for (const [store, id, b] of before) if (b) S[store][id] = b;
 }
 
-/** Shares an export file with the request text; remembers the trainings as sent unless cancelled. */
+/** Shares an export file with the request text; remembers its contents as sent unless cancelled. */
 async function sendFile(file, filename, what) {
-  const r = await shareJson(file, filename, coachText(file.sessions));
-  log('info', what, { sessions: file.sessions.length, result: r });
-  if (r !== 'aborted') { await markSent(file.sessions); render(); }
+  const r = await shareJson(file, filename, coachText(file));
+  log('info', what, { ...countOf(file), result: r });
+  if (r !== 'aborted') { await markSent(file); render(); }
   return r;
 }
 
@@ -1191,6 +1362,9 @@ function renderImportPreview() {
   if (d.data.source === 'grafikkatalog') lines.push(`Übungsbilder: ${pv.images}${pv.exAdded.length ? ` · ${plural(pv.exAdded.length, 'Übung', 'Übungen')} neu im Katalog` : ''}. Deine Einstellungen und Notizen bleiben.`);
   else if (pv.exAdded.length || pv.exUpdated.length) lines.push(`Übungen: ${pv.exAdded.length} neu, ${pv.exUpdated.length} schon bekannt${pv.images ? ` · ${plural(pv.images, 'Bild', 'Bilder')}` : ''}`);
   if (pv.seAdded.length || pv.seDupes) lines.push(`Trainings: ${pv.seAdded.length} neu${pv.seDupes ? `, ${pv.seDupes} schon vorhanden (werden übersprungen)` : ''}`);
+  const counts = (c) => [c.added ? `${c.added} neu` : '', c.replaced ? `${c.replaced} schon vorhanden (${c.replaced === 1 ? 'wird' : 'werden'} ersetzt)` : ''].filter(Boolean).join(', ');
+  if (counts(pv.food)) lines.push(`Tagebuch: ${counts(pv.food)}`);
+  if (counts(pv.measure)) lines.push(`Messungen: ${counts(pv.measure)}`);
   if (pv.targetChanges) lines.push(`${plural(pv.targetChanges, 'Übung', 'Übungen')} mit neuen Zielwerten, gelten ab dem nächsten Training`);
   if (pv.withHistory) lines.push(`${plural(pv.withHistory, 'Übung', 'Übungen')} mit vorhandenem Verlauf verknüpft`);
   const canArchive = d.data.plans.length && pv.otherActive.length;
@@ -1201,8 +1375,8 @@ function renderImportPreview() {
 }
 
 function renderData() {
-  const inRange = M.buildExport(S, exportOpts()).sessions;
-  const nNew = M.unsharedSessions(S).length;
+  const exp = M.buildExport(S, exportOpts());
+  const nNew = nNews();
   const last = S.meta.lastBackupAt;
   return `<header class="ah"><h1>Daten</h1></header>
     <section class="card stackc"><b>Plan oder Daten einfügen</b>
@@ -1214,11 +1388,11 @@ function renderData() {
     ${renderPicsCard()}
     <section class="card stackc"><b>Export für Fitnesscoach</b>
       <div class="seg"><button class="${S.exportRange === 'new' ? 'on' : ''}" data-act="range" data-r="new">Neue (${nNew})</button><button class="${S.exportRange === '4w' ? 'on' : ''}" data-act="range" data-r="4w">4 Wochen</button><button class="${S.exportRange === '3m' ? 'on' : ''}" data-act="range" data-r="3m">3 Monate</button><button class="${S.exportRange === 'all' ? 'on' : ''}" data-act="range" data-r="all">Alles</button></div>
-      <span class="m small">${inRange.length ? `${plural(inRange.length, 'Training', 'Trainings')} · ${fmtShort(inRange[0].startedAt)}–${fmtShort(inRange[inRange.length - 1].startedAt)}` : S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Keine Trainings im Zeitraum'}. Mit Anfragetext; danach gelten die Trainings als gesendet.</span>
+      <span class="m small">${M.hasNews(exp) ? `${contentText(exp)} · ${fmtShort(exp.range.from)}–${fmtShort(exp.range.to)}` : S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Nichts in diesem Zeitraum'}<br>Mit Anfragetext; danach gilt alles davon als gesendet.</span>
       <div class="row2"><button class="btn p" data-act="shareexport">Teilen …</button><button class="btn" data-act="copyexport">Kopieren</button></div>
     </section>
     <section class="card stackc"><b>Sicherung</b>
-      <span class="m small">Enthält alle Pläne, Trainings und Übungen. Zuletzt: ${last ? `${fmtDay(last)} (${relDay(daysAgo(M.dateOf(last)))})` : 'noch nie'}.
+      <span class="m small">Enthält alle Pläne, Trainings, Übungen, Tagebucheinträge und Messungen. Zuletzt: ${last ? `${fmtDay(last)} (${relDay(daysAgo(M.dateOf(last)))})` : 'noch nie'}.
       Zum Wiederherstellen die Sicherung oben einfügen oder als Datei wählen.</span>
       <div class="row2"><button class="btn" data-act="backup">Sichern …</button><button class="btn" data-act="copybackup">Kopieren</button></div>
     </section>`;
@@ -1280,20 +1454,6 @@ function renderMore() {
       </ol></details>
       <button class="btn" data-act="testshortcut">Kurzbefehl testen (10 Sekunden)</button>
     </section>
-    <section class="card stackc" id="calhelp"><b>Nächstes Training im Kalender</b>
-      <span class="m small">„In den Kalender eintragen“ legt über einen Kurzbefehl genau einen Termin an.</span>
-      <label class="lbl" for="cs">Name des Kurzbefehls</label>
-      <input id="cs" class="field" data-change="calshortcut" value="${esc(st.calShortcut)}" autocomplete="off">
-      <details ${S.open.calhelp ? 'open' : ''}><summary>Kurzbefehl einrichten (einmalig)</summary><ol class="small steps">
-        <li>App „Kurzbefehle“ öffnen, unten auf „+“ tippen.</li>
-        <li>Nach „Datum anpassen“ suchen und antippen. Als Datum „Kurzbefehleingabe“ wählen und 1 Stunde hinzufügen. Das wird das Ende des Termins.</li>
-        <li>Nach „Ereignis“ suchen und die Aktion zum Hinzufügen eines neuen Ereignisses antippen.</li>
-        <li>Als Titel „Training“ eintragen, als Beginn „Kurzbefehleingabe“, als Ende das Ergebnis aus Schritt 2.</li>
-        <li>Die Aktion aufklappen und einen Hinweis einstellen, z. B. 1 Stunde vorher. Das ist deine Erinnerung.</li>
-        <li>Den Kurzbefehl genau so nennen wie oben eingetragen (${esc(st.calShortcut)}).</li>
-        <li>Auf „Pläne“ dein nächstes Training festlegen und eintragen. Beim ersten Mal fragt das iPhone, ob der Kurzbefehl in den Kalender darf.</li>
-      </ol></details>
-    </section>
     <section class="card stackc"><b>Protokoll</b>
       <span class="m small">${plural(entries.length, 'Eintrag', 'Einträge')}${errors ? `, davon ${plural(errors, 'Fehler', 'Fehler')}` : ', keine Fehler'}. Bleibt auf dem iPhone; zum Auswerten kopieren oder teilen.</span>
       <div class="row3"><button class="btn" data-act="togglelog">${S.showLog ? 'Ausblenden' : 'Ansehen'}</button><button class="btn" data-act="copylog">Kopieren</button><button class="btn" data-act="sharelog">Teilen</button></div>
@@ -1314,8 +1474,8 @@ function renderMore() {
 
 // ---------- render ----------
 
-const VIEWS = { plans: renderPlans, plandetail: renderPlanDetail, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, exercise: renderExercise, session: renderSession, sessedit: renderSessEdit, data: renderData, more: renderMore };
-const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['data', 'Daten'], ['more', 'Mehr']];
+const VIEWS = { plans: renderPlans, plandetail: renderPlanDetail, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, diary: renderDiary, foodedit: renderFoodEdit, measedit: renderMeasEdit, exercise: renderExercise, session: renderSession, sessedit: renderSessEdit, data: renderData, more: renderMore };
+const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['diary', 'Tagebuch'], ['data', 'Daten'], ['more', 'Mehr']];
 
 /**
  * Re-render after typing into a field. Leaving a field by tapping a button fires "change" in the middle
@@ -1349,7 +1509,7 @@ function render() {
   const tabView = { exercise: 'history', session: 'history', finish: 'plans', plandetail: 'plans' }[S.view] || S.view;
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
-  const tabs = ['training', 'planedit', 'sessedit'].includes(S.view) ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
+  const tabs = ['training', 'planedit', 'sessedit', 'foodedit', 'measedit'].includes(S.view) ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
   $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderCheckin()}${renderNextSheet()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
 }
@@ -1388,7 +1548,7 @@ function openCheckin(p, d, short) {
 const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/log.js'];
 
 const ACT = {
-  go({ v }) { S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
+  go({ v }) { if (v === 'diary') { S.day = null; S.food = emptyFood(S.food.text); } S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
   toggle({ k }) { S.open[k] = !S.open[k]; render(); },
   plandetail({ p, d }) { S.detail = { p, d }; S.view = 'plandetail'; render(); window.scrollTo(0, 0); },
   areatoggle({ a }) {
@@ -1451,32 +1611,11 @@ const ACT = {
     render();
   },
   async nextclear() {
-    const n = M.plannedNext(S);
     S.next = {};
     await setMeta('nextTraining', null);
     log('info', 'Nächstes Training entfernt');
     render();
-    toast(n?.cal ? 'Entfernt. Den Kalendereintrag löschst du dort selbst.' : 'Termin entfernt');
-  },
-  nextcal() {
-    // no waiting before the hand-over: iOS only opens another app right after a tap
-    const send = () => {
-      const n = M.plannedNext(S);
-      if (!n) return;
-      setMeta('nextTraining', { ...n, cal: calKey(n) });
-      log('info', 'Termin an Kurzbefehl übergeben', { date: n.date, time: n.time });
-      render();
-      window.location.href = eventUrl(settings().calShortcut, M.timestampOf(n.date, n.time));
-    };
-    if (settings().calReady) return send();
-    modal({
-      title: 'Kurzbefehl schon eingerichtet?', text: `Der Termin kommt über den Kurzbefehl „${settings().calShortcut}“ in deinen Kalender. Den richtest du einmal ein.`,
-      buttons: [
-        { label: 'Anleitung zeigen', style: 'p', fn: () => { S.next = {}; S.open.calhelp = true; ACT.go({ v: 'more' }); $app.querySelector('#calhelp')?.scrollIntoView(); } },
-        { label: 'Ist eingerichtet, eintragen', fn: () => { setMeta('settings', { ...settings(), calReady: true }); send(); } },
-        { label: 'Abbrechen' },
-      ],
-    });
+    toast('Termin entfernt');
   },
 
   // edit plan targets
@@ -1653,18 +1792,19 @@ const ACT = {
     const text = `Mein Paket „${plan.name}“ (${M.areaOf(plan)}) ${end}. Bitte schick mir das nächste Paket im App-Format.`
       + (file.sessions.length
         ? ` Dabei ${plural(file.sessions.length, 'ein neues Training', 'neue Trainings').replace(/^1 /, '')} seit ${fmtShort(file.sessions[0].startedAt)} (${[...new Set(file.sessions.map((q) => q.dayName))].join(', ')}), bitte bei der Planung berücksichtigen.`
-        : ' Alle Trainings hast du schon.');
+        : ' Alle Trainings hast du schon.')
+      + (diaryText(file) ? ` Außerdem dabei: ${diaryText(file)}.${diaryAgain(file)}` : '');
     const r = await shareJson(file, `paket-anfrage-${M.localDate()}.json`, text);
     log('info', 'Neues Paket angefordert', { plan: id, sessions: file.sessions.length, result: r });
     if (r === 'aborted') return;
-    await markSent(file.sessions);
+    await markSent(file);
     await setMeta('packageRequests', { ...(S.meta.packageRequests || {}), [id]: M.localDate() });
     render();
   },
   async sendcoach() {
     const file = M.buildExport(S, { unshared: true });
-    if (!file.sessions.length) return toast('Alles schon beim Coach');
-    await sendFile(file, `training-${M.localDate()}-${file.sessions.length}-neu.json`, 'An Coach gesendet');
+    if (!M.hasNews(file)) return toast('Alles schon beim Coach');
+    await sendFile(file, file.sessions.length ? `training-${M.localDate()}-${file.sessions.length}-neu.json` : `tagebuch-${M.localDate()}.json`, 'An Coach gesendet');
   },
   histtab({ t }) { S.histTab = t; render(); },
   cmetric({ k }) { S.cardioMetric = k; render(); },
@@ -1718,6 +1858,93 @@ const ACT = {
   },
   sesave() { return seDirty() ? saveSessEdit() : ACT.secancel(); },
 
+  // diary: food
+  diarytab({ t }) { S.diaryTab = t; render(); },
+  fday({ n }) {
+    const d = M.addDays(diaryDay(), +n);
+    S.day = d >= M.localDate() ? null : d;
+    S.food = emptyFood(S.food.text);
+    render();
+  },
+  ftoday() { S.day = null; S.food = emptyFood(S.food.text); render(); },
+  ftype({ t }) { S.food.type = t; renderKeepText(); },
+  foften({ t }) { const v = S.food.text.trim(); S.food.text = v ? `${v}, ${t}` : t; renderKeepText(); },
+  async fsave() {
+    if (!S.food.text.trim()) { toast('Bitte kurz eintragen, was es war'); $app.querySelector('#ftext')?.focus(); return; }
+    const draft = S.food;
+    const rec = M.foodEntry(S, foodDraft(draft.shown));
+    S.food = emptyFood(); // right away, so a double tap saves once
+    if (!(await saveRecord('foodLog', rec, 'Tagebuch'))) { S.food = draft; return; }
+    log('info', 'Tagebucheintrag gespeichert', { id: rec.id });
+    render();
+    toast(`${M.MEAL_LABEL[rec.type]}, ${fmtTime(rec.at)} Uhr gespeichert`);
+  },
+  fedit({ id }) {
+    const f = S.foodLog[id];
+    const draft = { type: f.type, text: f.text, date: M.dateOf(f.at), time: fmtTime(f.at) };
+    S.foodEdit = { id, draft, orig: JSON.stringify(draft) };
+    S.view = 'foodedit'; render(); window.scrollTo(0, 0);
+  },
+  fetype({ t }) { S.foodEdit.draft.type = t; render(); },
+  fecancel() { leaveEdit('foodEdit'); },
+  async fesave() {
+    const { id, draft, orig } = S.foodEdit;
+    if (JSON.stringify(draft) === orig) return leaveEdit('foodEdit');
+    if (!draft.text.trim()) return toast('Der Text darf nicht leer sein');
+    if (draft.date > M.localDate()) return toast('Das Datum liegt in der Zukunft');
+    if (!(await saveRecord('foodLog', M.foodEntry(S, draft, S.foodLog[id]), 'Tagebuch'))) return;
+    log('info', 'Tagebucheintrag geändert', { id });
+    S.day = draft.date === M.localDate() ? null : draft.date;
+    S.food = emptyFood(S.food.text);
+    backToDiary('foodEdit');
+    toast('Gespeichert');
+  },
+  fedel() {
+    const { id } = S.foodEdit;
+    const f = S.foodLog[id];
+    askDelete('foodLog', id, 'Eintrag löschen?', `„${f.text}“ vom ${fmtShort(f.at)} um ${fmtTime(f.at)} Uhr.`, 'foodEdit');
+  },
+
+  // diary: body measurements
+  mnew() {
+    const today = M.sortedMeasurements(S).find((m) => m.date === M.localDate());
+    if (today) return ACT.medit({ id: today.id }); // one per day
+    const draft = { date: M.localDate(), waistCm: '', weightKg: '', bodyFatPct: '', note: '' };
+    S.measEdit = { id: null, draft, orig: JSON.stringify(draft) };
+    S.view = 'measedit'; render(); window.scrollTo(0, 0);
+  },
+  medit({ id }) {
+    const m = S.measurements[id];
+    const draft = { date: m.date, note: m.note || '' };
+    for (const k of M.MEASURE_KEYS) draft[k] = m[k] == null ? '' : String(m[k]).replace('.', ',');
+    S.measEdit = { id, draft, orig: JSON.stringify(draft) };
+    S.view = 'measedit'; render(); window.scrollTo(0, 0);
+  },
+  mecancel() { leaveEdit('measEdit'); },
+  async mesave() {
+    const { id, draft, orig } = S.measEdit;
+    if (id && JSON.stringify(draft) === orig) return leaveEdit('measEdit');
+    const d = { date: draft.date, note: draft.note };
+    for (const k of M.MEASURE_KEYS) {
+      if (!draft[k].trim()) continue;
+      const u = MEASURE_UI[k];
+      d[k] = M.parseNum(draft[k]);
+      if (!(d[k] >= u.min && d[k] <= u.max)) return toast(`${u.label}: bitte eine Zahl zwischen ${u.min} und ${u.max} eintragen`);
+    }
+    if (!M.MEASURE_KEYS.some((k) => d[k] != null)) return toast('Bitte mindestens einen Wert eintragen');
+    if (d.date > M.localDate()) return toast('Das Datum liegt in der Zukunft');
+    if (M.sortedMeasurements(S).some((m) => m.date === d.date && m.id !== id)) return toast(`Am ${fmtShort(d.date)} gibt es schon eine Messung`);
+    const rec = M.measurement(S, d, id ? S.measurements[id] : null);
+    if (!(await saveRecord('measurements', rec, 'Messung'))) return;
+    log('info', 'Messung gespeichert', { id: rec.id });
+    backToDiary('measEdit');
+    toast('Messung gespeichert');
+  },
+  medel() {
+    const { id } = S.measEdit;
+    askDelete('measurements', id, 'Messung löschen?', `Messung vom ${fmtShort(S.measurements[id].date)} (${measureText(S.measurements[id])}).`, 'measEdit');
+  },
+
   // data
   async clip() {
     try {
@@ -1751,13 +1978,15 @@ const ACT = {
     const d = S.importDraft;
     const recs = M.applyImport(S, d.data, { archiveOthers: d.archive });
     if (!(await putRecords(recs, 'Import'))) return;
-    log('info', 'Import', { source: d.data.source, plans: d.data.plans.map((p) => p.id), exercises: recs.exercises.length, sessions: recs.sessions.length, archived: d.archive });
+    log('info', 'Import', { source: d.data.source, plans: d.data.plans.map((p) => p.id), exercises: recs.exercises.length, sessions: recs.sessions.length, foodLog: recs.foodLog.length, measurements: recs.measurements.length, archived: d.archive });
     S.importDraft = null;
     S.pasteText = '';
     persistStorage();
     const parts = [];
     if (d.data.plans.length) parts.push(plural(d.data.plans.length, 'Planpaket', 'Planpakete'));
     if (recs.sessions.length) parts.push(plural(recs.sessions.length, 'Training', 'Trainings'));
+    if (recs.foodLog.length) parts.push(plural(recs.foodLog.length, 'Tagebucheintrag', 'Tagebucheinträge'));
+    if (recs.measurements.length) parts.push(plural(recs.measurements.length, 'Messung', 'Messungen'));
     if (d.data.source === 'grafikkatalog') parts.push(plural(d.preview.images, 'Übungsbild', 'Übungsbilder'));
     if (d.data.plans.length) S.view = 'plans';
     render();
@@ -1766,15 +1995,15 @@ const ACT = {
   range({ r }) { S.exportRange = r; render(); },
   async shareexport() {
     const file = M.buildExport(S, exportOpts());
-    if (!file.sessions.length) return toast(S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Keine Trainings im Zeitraum');
+    if (!M.hasNews(file)) return toast(S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Nichts in diesem Zeitraum');
     await sendFile(file, `training-export-${M.localDate()}.json`, 'Export geteilt');
   },
   async copyexport() {
     const file = M.buildExport(S, exportOpts());
-    if (!file.sessions.length) return toast(S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Keine Trainings im Zeitraum');
-    if (await copyText(`${coachText(file.sessions)}\n\n${JSON.stringify(file, null, 2)}`, 'Kopiert – jetzt beim Fitnesscoach einfügen')) {
-      log('info', 'Export kopiert', { sessions: file.sessions.length });
-      await markSent(file.sessions);
+    if (!M.hasNews(file)) return toast(S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Nichts in diesem Zeitraum');
+    if (await copyText(`${coachText(file)}\n\n${JSON.stringify(file, null, 2)}`, 'Kopiert – jetzt beim Fitnesscoach einfügen')) {
+      log('info', 'Export kopiert', countOf(file));
+      await markSent(file);
       render();
     }
   },
@@ -1783,7 +2012,7 @@ const ACT = {
     const r = await shareJson(file, `training-sicherung-${M.localDate()}.json`);
     if (r !== 'aborted') {
       await setMeta('lastBackupAt', M.localISO());
-      log('info', 'Sicherung erstellt', { sessions: file.sessions.length, result: r });
+      log('info', 'Sicherung erstellt', { ...countOf(file), result: r });
       render();
     }
   },
@@ -1791,7 +2020,7 @@ const ACT = {
     const file = M.buildExport(S, { full: true });
     if (await copyText(JSON.stringify(file), 'Sicherung kopiert')) {
       await setMeta('lastBackupAt', M.localISO());
-      log('info', 'Sicherung kopiert', { sessions: file.sessions.length });
+      log('info', 'Sicherung kopiert', countOf(file));
       render();
     }
   },
@@ -1854,12 +2083,12 @@ const ACT = {
   clearlog() { clearLog().then(() => { log('info', 'Protokoll geleert'); render(); }); },
   wipe() {
     modal({
-      title: 'Alle Daten löschen?', text: 'Pläne, Trainings, Übungen und Einstellungen werden von diesem Gerät gelöscht. Vorher sichern!',
+      title: 'Alle Daten löschen?', text: 'Pläne, Trainings, Übungen, Tagebuch, Messungen und Einstellungen werden von diesem Gerät gelöscht. Vorher sichern!',
       buttons: [{ label: 'Weiter', style: 'danger', fn: () => modal({
         title: 'Wirklich alles löschen?', text: 'Das lässt sich nicht rückgängig machen.',
         buttons: [{ label: 'Endgültig löschen', style: 'danger', fn: async () => {
           await DB.clearAll();
-          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, meta: {}, active: null, view: 'plans' });
+          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, meta: {}, active: null, view: 'plans' });
           keepAwake(false);
           log('warn', 'Alle Daten gelöscht');
           render();
@@ -1904,6 +2133,9 @@ function adjust(k, dir) {
 }
 
 const BIND = {
+  food(v) { S.food.text = v; },
+  fetext(v) { S.foodEdit.draft.text = v; },
+  mval(v, el) { S.measEdit.draft[el.dataset.k] = v; },
   paste(v) { S.pasteText = v; },
   exnote(v) { curEx().note = v; saveActiveSoon(); },
   sexnote(v, el) { S.sessEdit.draft.exercises[+el.dataset.i].note = v; },
@@ -1918,6 +2150,9 @@ const BIND = {
 };
 
 const CHANGE = {
+  ftime(el) { if (/^\d{2}:\d{2}$/.test(el.value)) S.food.time = el.value; renderSoon(); },
+  feval(el) { if (el.value) S.foodEdit.draft[el.dataset.k] = el.value; renderSoon(); },
+  mdate(el) { if (el.value) S.measEdit.draft.date = el.value; renderSoon(); },
   num(el) {
     const r = curRow();
     if (!r) return;
@@ -2011,7 +2246,6 @@ const CHANGE = {
     await setMeta('nextTraining', { ...n, time: el.value });
     renderSoon();
   },
-  calshortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), calShortcut: v }); },
   shortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), shortcut: v }); },
 };
 
@@ -2031,6 +2265,14 @@ document.addEventListener('change', (ev) => {
   Promise.resolve().then(() => CHANGE[c]?.(ev.target)).catch((e) => log('error', `Eingabe „${c}“ fehlgeschlagen`, { msg: e.message, stack: e.stack }));
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.target.classList?.contains('num') || ev.target.dataset?.change === 'setup')) ev.target.blur(); });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' || ev.isComposing || ev.target.id !== 'ftext') return;
+  ev.preventDefault();
+  ev.target.blur();
+  ACT.fsave();
+});
+// the app stays in memory for hours: show the right day, meal and time when coming back
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.view === 'diary' && !S.modal && !S.food.text) render(); });
 window.addEventListener('resize', () => drawCharts());
 // no accidental zooming: iOS fires gesturestart for two fingers (double tap is off via touch-action)
 document.addEventListener('gesturestart', (ev) => ev.preventDefault());
@@ -2040,7 +2282,7 @@ document.addEventListener('gesturestart', (ev) => ev.preventDefault());
 async function boot() {
   try {
     const st = await DB.loadAll();
-    Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, meta: st.meta });
+    Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, foodLog: st.foodLog, measurements: st.measurements, meta: st.meta });
     initLog(st.meta.log);
     S.active = st.meta.active || null;
   } catch (e) {

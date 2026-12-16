@@ -70,7 +70,13 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Verlauf → Training → „Bearbeiten / nachtragen“: Werte, Bewertungen und Notizen ändern, Sätze und Übungen ergänzen. Das Training gilt danach wieder als nicht gesendet (`editedAt`).
 - Zoomen ist gesperrt (Doppeltipp und zwei Finger).
 
-**Neu in Version 2.3 (Idee des Coaches, 11.12.2026):** Nach einem Gym-Training fragt die App „Wann ist dein nächstes Training?“. Vorgeschlagen werden die nächsten Dienstag und Freitag, „Anderer Tag“ erlaubt jeden Tag, „Überspringen“ auch keinen. Die Uhrzeit ist vom letzten Training vorbelegt. „In den Kalender eintragen“ übergibt den Zeitpunkt an den Kurzbefehl „Training planen“, der genau einen Termin mit Hinweis anlegt, nie eine Serie (Bens Vorgabe). Auf „Pläne“ steht der Termin unter „Diese Woche“, Antippen ändert ihn. Wird er verschoben, weist die App auf den alten Kalendereintrag hin; löschen kann sie ihn nicht. Der Termin bleibt auf dem Gerät und steht nicht im Export. Version 2.2 (letzte Notiz, verständlicher Import) folgt später.
+**Neu in Version 2.3 (Idee des Coaches, 11.12.2026):** Nach einem Gym-Training fragt die App „Wann ist dein nächstes Training?“. Vorgeschlagen werden die nächsten Dienstag und Freitag, „Anderer Tag“ erlaubt jeden Tag, „Überspringen“ auch keinen. Die Uhrzeit ist vom letzten Training vorbelegt. Auf „Pläne“ steht der Termin unter „Diese Woche“, Antippen ändert ihn. Der Termin bleibt auf dem Gerät und steht nicht im Export. Den Kalendereintrag per Kurzbefehl gab es nur in 2.3: Das Einrichten war zu umständlich, und Ben reicht die Anzeige in der App (Entscheidung 16.12.2026). Version 2.2 (letzte Notiz, verständlicher Import) folgt später.
+
+**Neu in Version 2.4 (Bens Wunsch, mit dem Coach abgestimmt, 16.12.2026):** Neuer Tab „Tagebuch“ mit zwei Teilen.
+- **Essen:** Art, Freitext mit grober Menge, Uhrzeit. Ohne Wiegen, Kalorien und Datenbank. Die Art ist nach der Uhrzeit vorgewählt. Wer abends „Mittag“ antippt, bekommt die übliche Mittagszeit statt 21 Uhr (Hinweis des Coaches); die App lernt sie aus den letzten Einträgen. Häufige Einträge stehen zum Antippen darunter. Tagesansicht mit Bearbeiten und Löschen.
+- **Körper:** Datum, Bauchumfang, Gewicht, Körperfett, Notiz (Wunsch des Coaches, für Ausreißer). Drei Diagramme untereinander statt einem, weil cm, kg und % auf einer Achse schwer zu lesen sind. Körperfett als Punkte mit 4-Wochen-Schnitt.
+- **Daten:** `foodLog` und `measurements` in Format-Version 1; gleiche `id` ersetzt beim Import. „An Coach senden“ und der Export nehmen beides mit, „Teilen“ eines einzelnen Trainings nicht. Das hebt die frühere Entscheidung „Körpergewicht gestrichen“ auf.
+- **Danach geplant:** links und rechts getrennt für einseitige Übungen kommt als 2.5 bis Ende Dezember.
 
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
@@ -134,7 +140,7 @@ Gesammelt und vom Fitnesscoach bewertet (7.12.2026). Seine Reihenfolge: Wochenü
 
 **Zweite Bewertung des Coaches (7.12.2026, nach 1.8):** Umgesetzt in 1.9: „An Coach senden“ (nur Neues, mit Anfragetext), Kurzabfrage Muskelkater/Tagesform als Zahlenfelder, „Auch Kurz zählt“. Sein Rat: höchstens 1–2 Funktionen pro Version, nach 1.9 erst mal Pause und trainieren. Umgesetzt in 2.0: Erinnerung ans nächste Planpaket (Planfeld `endDate`, 3 Tage vorher, Knopf „Neues Paket anfordern“), Bestwerte ab Planstart, Ausdauer-Kurve. Nicht umgesetzt:
 - Feste Trainingstage (Di/Fr): Push am Morgen geht ohne Server nicht; Ben nutzt dafür den Kalender, „Heute ist Trainingstag“ in der App braucht es nicht (Entscheidung 7.12.2026)
-- Gestrichen: Körpergewicht (Waage und Wochenreview decken das ab)
+- Gestrichen: Körpergewicht (Waage und Wochenreview decken das ab); mit 2.4 doch umgesetzt
 
 **Als Web-App nicht oder nur mit großem Aufwand:** Apple Watch, Apple Health, Mitteilungen auf dem Sperrbildschirm ohne Kurzbefehl (bräuchte einen Server), automatische Cloud-Sicherung.
 
