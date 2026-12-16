@@ -282,6 +282,13 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .hrowmain { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; }
 .thumb.xs { width: 56px; }
 
+/* next training date */
+.nextrow { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; border-top: 1px solid var(--line); padding-top: 6px; }
+.btn.day { display: grid; gap: 0; align-content: center; justify-items: center; min-height: 58px; padding: 0 6px; line-height: 1.25; }
+.nextday { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.nexttime { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; }
+.nexthint { margin: 0; }
+
 /* package reminder, personal bests */
 .remind { display: grid; gap: 10px; border: 1px solid color-mix(in srgb, var(--acc) 45%, transparent); }
 .pb { display: grid; gap: 6px; border: 1.5px solid var(--acc); }

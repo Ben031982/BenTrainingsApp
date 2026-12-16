@@ -475,6 +475,19 @@ try {
   yes('Ungültiges editedAt abgelehnt', !M.validateFile({ ...expE, sessions: [{ ...expE.sessions[0], editedAt: 'gestern' }] }).ok);
   }
 
+  // v2.3: next training date
+  eq('Nächster Termin: ab Freitag Di und Fr', M.nextDates('2026-12-18'), ['2026-12-22', '2026-12-25']);
+  eq('Nächster Termin: ab Dienstag Fr und Di', M.nextDates('2026-12-15'), ['2026-12-18', '2026-12-22']);
+  eq('Nächster Termin: über den Jahreswechsel', M.nextDates('2026-12-30'), ['2027-01-01', '2027-01-05']);
+  eq('Uhrzeit: wie beim letzten Mal, halbe Stunden', M.usualTime([{ source: 'app', startedAt: '2026-12-11T14:07:17+01:00' }]), '14:00');
+  eq('Uhrzeit: rundet auf', M.usualTime([{ source: 'gainsfire', startedAt: '2026-12-12T09:00:00+01:00' }, { source: 'app', startedAt: '2026-12-08T15:46:00+01:00' }]), '16:00');
+  eq('Uhrzeit: bleibt am selben Tag', M.usualTime([{ source: 'app', startedAt: '2026-12-08T23:55:00+01:00' }]), '23:30');
+  eq('Uhrzeit: ohne Training', M.usualTime([]), '17:00');
+  const nt = { meta: { nextTraining: { date: '2026-12-18', time: '17:00' } } };
+  eq('Termin gilt bis zum Ende des Tages', [M.plannedNext(nt, '2026-12-17')?.date, M.plannedNext(nt, '2026-12-18')?.date, M.plannedNext(nt, '2026-12-19')], ['2026-12-18', '2026-12-18', null]);
+  eq('Ohne Termin: null', M.plannedNext({ meta: {} }, '2026-12-18'), null);
+  yes('Zeitpunkt für den Kalender', /^2027-01-05T17:30:00[+-]\d{2}:\d{2}$/.test(M.timestampOf('2027-01-05', '17:30')), M.timestampOf('2027-01-05', '17:30'));
+
   // exercise pictures (graphics catalog)
   const gk = await load('grafiken/uebungsbilder.json');
   const vg = M.validateFile(gk);

@@ -1,7 +1,7 @@
 // User interface: views are rendered as HTML strings, events are handled by delegation (data-act).
 import * as M from './model.js';
 import * as DB from './db.js';
-import { unlockAudio, beep, keepAwake, shortcutUrl, wakeLockSupported } from './timer.js';
+import { unlockAudio, beep, keepAwake, shortcutUrl, eventUrl, wakeLockSupported } from './timer.js';
 import { log, initLog, getLog, clearLog, logText, isStandalone, APP_VERSION } from './log.js';
 
 const S = {
@@ -15,6 +15,7 @@ const S = {
   modal: null, toast: null, pic: null,
   checkin: null,         // quick check before a training: { p, d, short, soreness, energy }
   planEdit: null,        // { planId, dayId, day (draft copy), open }
+  next: {},              // picking the next training date: { sheet, edit, other, skip, oldCal }
   sessEdit: null,        // past training being edited: { id, draft (copy), orig (JSON), open }
   updateReady: false,    // a new version took over in the background; reload to use it
 };
@@ -106,7 +107,7 @@ const I = {
 
 // ---------- settings and persistence ----------
 
-const settings = () => ({ sound: true, awake: true, shortcut: 'Satzpause', ...(S.meta.settings || {}) });
+const settings = () => ({ sound: true, awake: true, shortcut: 'Satzpause', calShortcut: 'Training planen', calReady: false, ...(S.meta.settings || {}) });
 const stepFor = (id) => S.meta.steps?.[id] ?? S.exercises[id]?.stepKg ?? M.DEFAULT_STEP;
 
 async function setMeta(key, value) {
@@ -271,7 +272,58 @@ function renderWeekCard(list, sess) {
   }).join('');
   // on days without energy: the short version counts just the same
   const hint = st.done ? '' : `<span class="m small">Auch Kurz · ${SHORT_N} zählt fürs Wochenziel.</span>`;
-  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}</section>`;
+  const n = M.plannedNext(S);
+  const next = `<button class="nextrow" data-act="nextopen">${n ? `<span><span class="m">Nächstes Training:</span> <b>${esc(nextText(n))}</b></span><span class="m">›</span>` : '<span class="linklike small">Nächstes Training festlegen</span>'}</button>`;
+  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}${next}</section>`;
+}
+
+// ---------- next training date ----------
+
+/** "Fr, 18.12. · 17:00", or "heute"/"morgen" when it is close. */
+function nextText(n) {
+  const p = dparts(n.date);
+  const days = M.dayDiff(M.localDate(), n.date);
+  return `${days === 0 ? 'heute' : days === 1 ? 'morgen' : `${WD[p.wd]}, ${p.d}.${p.m}.`} · ${n.time}`;
+}
+const calKey = (n) => `${n.date}T${n.time}`;
+
+/** Suggested days plus "Anderer Tag", or the chosen day with time and calendar button. Used on the finish screen and in the sheet. */
+function nextPicker() {
+  const n = M.plannedNext(S);
+  const old = n ? (n.cal && n.cal !== calKey(n) ? n.cal : null) : S.next.oldCal;
+  const oldHint = old ? `<p class="m small nexthint">Der alte Termin am ${fmtShort(old)} steht noch im Kalender. Den löschst du dort selbst.</p>` : '';
+  if (n && !S.next.edit) {
+    return `<div class="ah"><b>${esc(nextText(n))}</b><button class="linklike small acc" data-act="nextedit">Anderer Tag</button></div>
+      <label class="nexttime"><span class="lbl">Uhrzeit</span><input class="field" type="time" data-change="nexttime" value="${esc(n.time)}"></label>
+      <button class="btn ${n.cal === calKey(n) ? '' : 'p'}" data-act="nextcal">${n.cal === calKey(n) ? 'Nochmal in den Kalender' : 'In den Kalender eintragen'}</button>${oldHint}`;
+  }
+  const other = S.next.other;
+  return `<div class="row3">${M.nextDates().map((d) => { const p = dparts(d); return `<button class="btn day" data-act="nextpick" data-d="${d}"><span>${WD[p.wd]}</span><span>${p.d}.${p.m}.</span></button>`; }).join('')}
+      <button class="btn day" data-act="nextother" aria-expanded="${!!other}"><span>Anderer</span><span>Tag</span></button></div>
+    ${other ? `<div class="nextday"><input id="nextday" class="field" type="date" min="${M.localDate()}" value="${esc(n?.date || M.addDays(M.localDate(), 1))}" aria-label="Anderer Tag"><button class="btn p" data-act="nexttake">Übernehmen</button></div>` : ''}${oldHint}`;
+}
+
+function renderNextSheet() {
+  if (!S.next.sheet) return '';
+  return `<div class="dim" data-act="nextclose"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Nächstes Training">
+    <div class="ah"><b>Nächstes Training</b><button class="linklike small" data-act="nextclose">Schließen</button></div>
+    ${nextPicker()}
+    ${M.plannedNext(S) ? '<button class="linklike small" data-act="nextclear">Termin entfernen</button>' : ''}</div>`;
+}
+
+/** Keeps "cal" (what was handed to the calendar), so a moved date can point out the old entry there. */
+async function setNext(date, time) {
+  const prev = M.plannedNext(S);
+  const n = { date, time: time || prev?.time || M.usualTime(gymSessions()) };
+  const cal = prev?.cal || S.next.oldCal;
+  if (cal) n.cal = cal;
+  S.next = { sheet: S.next.sheet };
+  await setMeta('nextTraining', n);
+  log('info', 'Nächstes Training festgelegt', { date: n.date, time: n.time });
+}
+function gymSessions() {
+  const a = M.streakArea(M.areas(S));
+  return a ? M.areaSessions(S, M.sortedSessions(S), a.name) : [];
 }
 
 /** "8 Übungen · 22 Sätze", for a single cardio exercise its values. */
@@ -735,6 +787,8 @@ function discardActive() {
   keepAwake(false);
 }
 
+const isMainArea = (s) => M.sessionArea(S, s) === M.streakArea(M.areas(S))?.name;
+
 async function finishTraining() {
   const sess = M.finishSession(S.active);
   S.sessions[sess.id] = sess;
@@ -744,6 +798,13 @@ async function finishTraining() {
     return;
   }
   log('info', 'Training abgeschlossen', { id: sess.id, sets: sess.exercises.reduce((a, x) => a + M.strengthSets(x.sets), 0), cardio: cardioSets(sess).length, left: sess.exercises.filter((x) => x.skipped).map((x) => x.exerciseId) });
+  const prev = M.plannedNext(S);
+  S.next = {};
+  if (isMainArea(sess) && prev) {
+    // trained earlier than planned: the calendar may still hold the later date
+    if (prev.cal && M.dateOf(prev.cal) > M.localDate()) S.next.oldCal = prev.cal;
+    await setMeta('nextTraining', null);
+  }
   S.active = null;
   await saveActive();
   keepAwake(false);
@@ -801,6 +862,11 @@ function renderFinish() {
   if (sum.hard) rows.push(`<div class="li"><span class="m">„am Limit“</span><span class="m">${plural(sum.hard, 'Satz', 'Sätze')}</span></div>`);
   if (sum.skipped.length) rows.push(`<div class="li"><span class="m">Nicht gemacht</span><span class="m">${esc(sum.skipped.join(', '))}</span></div>`);
   if (rows.length) h += `<div class="card list">${rows.join('')}</div>`;
+  // other areas are optional and have no dates
+  if (isMainArea(s) && !S.next.skip) {
+    const planned = M.plannedNext(S) && !S.next.edit;
+    h += `<section class="card stackc"><div class="ah"><b>${planned ? 'Nächstes Training' : 'Wann ist dein nächstes Training?'}</b>${planned ? '' : '<button class="linklike small" data-act="nextskip">Überspringen</button>'}</div>${nextPicker()}</section>`;
+  }
   h += `<label class="lbl" for="snote">Notiz zum Training</label>
     <textarea id="snote" class="ta" data-bind="snote" placeholder="z. B. Schulter gezwickt, wenig geschlafen">${esc(s.note || '')}</textarea>
     ${sendButton(s)}
@@ -1214,6 +1280,20 @@ function renderMore() {
       </ol></details>
       <button class="btn" data-act="testshortcut">Kurzbefehl testen (10 Sekunden)</button>
     </section>
+    <section class="card stackc" id="calhelp"><b>Nächstes Training im Kalender</b>
+      <span class="m small">„In den Kalender eintragen“ legt über einen Kurzbefehl genau einen Termin an.</span>
+      <label class="lbl" for="cs">Name des Kurzbefehls</label>
+      <input id="cs" class="field" data-change="calshortcut" value="${esc(st.calShortcut)}" autocomplete="off">
+      <details ${S.open.calhelp ? 'open' : ''}><summary>Kurzbefehl einrichten (einmalig)</summary><ol class="small steps">
+        <li>App „Kurzbefehle“ öffnen, unten auf „+“ tippen.</li>
+        <li>Nach „Datum anpassen“ suchen und antippen. Als Datum „Kurzbefehleingabe“ wählen und 1 Stunde hinzufügen. Das wird das Ende des Termins.</li>
+        <li>Nach „Ereignis“ suchen und die Aktion zum Hinzufügen eines neuen Ereignisses antippen.</li>
+        <li>Als Titel „Training“ eintragen, als Beginn „Kurzbefehleingabe“, als Ende das Ergebnis aus Schritt 2.</li>
+        <li>Die Aktion aufklappen und einen Hinweis einstellen, z. B. 1 Stunde vorher. Das ist deine Erinnerung.</li>
+        <li>Den Kurzbefehl genau so nennen wie oben eingetragen (${esc(st.calShortcut)}).</li>
+        <li>Auf „Pläne“ dein nächstes Training festlegen und eintragen. Beim ersten Mal fragt das iPhone, ob der Kurzbefehl in den Kalender darf.</li>
+      </ol></details>
+    </section>
     <section class="card stackc"><b>Protokoll</b>
       <span class="m small">${plural(entries.length, 'Eintrag', 'Einträge')}${errors ? `, davon ${plural(errors, 'Fehler', 'Fehler')}` : ', keine Fehler'}. Bleibt auf dem iPhone; zum Auswerten kopieren oder teilen.</span>
       <div class="row3"><button class="btn" data-act="togglelog">${S.showLog ? 'Ausblenden' : 'Ansehen'}</button><button class="btn" data-act="copylog">Kopieren</button><button class="btn" data-act="sharelog">Teilen</button></div>
@@ -1270,7 +1350,7 @@ function render() {
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
   const tabs = ['training', 'planedit', 'sessedit'].includes(S.view) ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
-  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderCheckin()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  $app.innerHTML = `<main class="view v-${S.view}">${bar}${upd}${body}</main>${tabs}${renderRest()}${renderCheckin()}${renderNextSheet()}${renderModal()}${renderPic()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   drawCharts();
 }
 
@@ -1356,6 +1436,48 @@ const ACT = {
     startTraining(c.p, c.d, !!c.short, c);
   },
   cicancel() { S.checkin = null; render(); },
+
+  // next training date
+  nextopen() { S.next = { sheet: true }; render(); },
+  nextclose() { S.next = {}; render(); },
+  nextskip() { S.next.skip = true; render(); },
+  nextedit() { S.next.edit = true; render(); },
+  nextother() { S.next.other = !S.next.other; render(); },
+  async nextpick({ d }) { await setNext(d); render(); },
+  async nexttake() {
+    const v = $app.querySelector('#nextday')?.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '') || v < M.localDate()) return toast('Bitte einen Tag ab heute wählen');
+    await setNext(v);
+    render();
+  },
+  async nextclear() {
+    const n = M.plannedNext(S);
+    S.next = {};
+    await setMeta('nextTraining', null);
+    log('info', 'Nächstes Training entfernt');
+    render();
+    toast(n?.cal ? 'Entfernt. Den Kalendereintrag löschst du dort selbst.' : 'Termin entfernt');
+  },
+  nextcal() {
+    // no waiting before the hand-over: iOS only opens another app right after a tap
+    const send = () => {
+      const n = M.plannedNext(S);
+      if (!n) return;
+      setMeta('nextTraining', { ...n, cal: calKey(n) });
+      log('info', 'Termin an Kurzbefehl übergeben', { date: n.date, time: n.time });
+      render();
+      window.location.href = eventUrl(settings().calShortcut, M.timestampOf(n.date, n.time));
+    };
+    if (settings().calReady) return send();
+    modal({
+      title: 'Kurzbefehl schon eingerichtet?', text: `Der Termin kommt über den Kurzbefehl „${settings().calShortcut}“ in deinen Kalender. Den richtest du einmal ein.`,
+      buttons: [
+        { label: 'Anleitung zeigen', style: 'p', fn: () => { S.next = {}; S.open.calhelp = true; ACT.go({ v: 'more' }); $app.querySelector('#calhelp')?.scrollIntoView(); } },
+        { label: 'Ist eingerichtet, eintragen', fn: () => { setMeta('settings', { ...settings(), calReady: true }); send(); } },
+        { label: 'Abbrechen' },
+      ],
+    });
+  },
 
   // edit plan targets
   editplan({ p, d }) {
@@ -1883,6 +2005,13 @@ const CHANGE = {
     renderSoon();
   },
   set(el) { setMeta('settings', { ...settings(), [el.dataset.k]: el.checked }); if (el.dataset.k === 'awake') keepAwake(el.checked && !!S.active); },
+  async nexttime(el) {
+    const n = M.plannedNext(S);
+    if (!n || !/^\d{2}:\d{2}$/.test(el.value)) return;
+    await setMeta('nextTraining', { ...n, time: el.value });
+    renderSoon();
+  },
+  calshortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), calShortcut: v }); },
   shortcut(el) { const v = el.value.trim(); if (v) setMeta('settings', { ...settings(), shortcut: v }); },
 };
 

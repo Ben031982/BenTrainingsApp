@@ -448,6 +448,41 @@ export function nextUp(state, sessionsDesc, today = localDate()) {
   return { area: a.name, plan, dayId: suggestedDayId(plan, sessionsDesc), count, goal: a.goal, done: count >= a.goal };
 }
 
+// ---------- next training date ----------
+
+/** Suggested training days: Tuesday and Friday (0 = Sunday). Only a suggestion, any other day can be picked. */
+const SUGGEST_DAYS = [2, 5];
+export function nextDates(today = localDate(), n = 2) {
+  const out = [];
+  for (let d = addDays(today, 1); out.length < n; d = addDays(d, 1)) {
+    const [y, m, dd] = d.split('-').map(Number);
+    if (SUGGEST_DAYS.includes(new Date(y, m - 1, dd).getDay())) out.push(d);
+  }
+  return out;
+}
+
+/** Time to start with: the last training of the main area, rounded to half an hour. */
+export function usualTime(sessionsDesc) {
+  const s = sessionsDesc.find((q) => q.source === 'app');
+  if (!s) return '17:00';
+  const [h, m] = String(s.startedAt).slice(11, 16).split(':').map(Number);
+  const t = Math.min(47, Math.round((h * 60 + m) / 30));
+  return `${pad(Math.floor(t / 2))}:${t % 2 ? '30' : '00'}`;
+}
+
+/** The planned next training ({ date, time, cal }) as long as its day is not over, otherwise null. */
+export function plannedNext(state, today = localDate()) {
+  const n = state.meta?.nextTraining;
+  return n && n.date >= today ? n : null;
+}
+
+/** Local date and time as a timestamp with offset, e.g. for the calendar shortcut. */
+export function timestampOf(date, time) {
+  const [y, m, d] = date.split('-').map(Number);
+  const [h, mi] = time.split(':').map(Number);
+  return localISO(new Date(y, m - 1, d, h, mi));
+}
+
 /** What an import would change, for the preview. */
 export function planImport(state, data) {
   const exAdded = [];

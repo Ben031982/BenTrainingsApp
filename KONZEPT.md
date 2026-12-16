@@ -70,6 +70,8 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Verlauf → Training → „Bearbeiten / nachtragen“: Werte, Bewertungen und Notizen ändern, Sätze und Übungen ergänzen. Das Training gilt danach wieder als nicht gesendet (`editedAt`).
 - Zoomen ist gesperrt (Doppeltipp und zwei Finger).
 
+**Neu in Version 2.3 (Idee des Coaches, 11.12.2026):** Nach einem Gym-Training fragt die App „Wann ist dein nächstes Training?“. Vorgeschlagen werden die nächsten Dienstag und Freitag, „Anderer Tag“ erlaubt jeden Tag, „Überspringen“ auch keinen. Die Uhrzeit ist vom letzten Training vorbelegt. „In den Kalender eintragen“ übergibt den Zeitpunkt an den Kurzbefehl „Training planen“, der genau einen Termin mit Hinweis anlegt, nie eine Serie (Bens Vorgabe). Auf „Pläne“ steht der Termin unter „Diese Woche“, Antippen ändert ihn. Wird er verschoben, weist die App auf den alten Kalendereintrag hin; löschen kann sie ihn nicht. Der Termin bleibt auf dem Gerät und steht nicht im Export. Version 2.2 (letzte Notiz, verständlicher Import) folgt später.
+
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
 Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.
