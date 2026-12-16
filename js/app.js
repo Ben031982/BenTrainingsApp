@@ -1246,7 +1246,7 @@ function renderBody() {
   h += `<button class="card tap latest" data-act="medit" data-id="${esc(now.id)}"><span class="ah"><b>Aktuelle Messung</b><span class="m">${fmtDay(now.date)} ›</span></span>
     <span class="vals">${M.MEASURE_KEYS.map((k) => {
       const m = list.find((x) => x[k] != null);
-      return `<span><b>${m ? `${kg(m[k])} ${MEASURE_UI[k].unit}` : '–'}</b><span class="m small">${MEASURE_UI[k].label}${m && m !== now ? `<br>vom ${fmtShort(m.date)}` : ''}</span></span>`;
+      return `<span style="color:${MEASURE_UI[k].color}"><b>${m ? `${kg(m[k])} ${MEASURE_UI[k].unit}` : '–'}</b><span class="small">${MEASURE_UI[k].label}</span>${m && m !== now ? `<span class="m small">vom ${fmtShort(m.date)}</span>` : ''}</span>`;
     }).join('')}</span>${now.note ? `<span class="m small">${esc(now.note)}</span>` : ''}</button>`;
   h += `<section class="card"><svg class="bodychart" style="height:${bodyHeight(bands.map((b) => b.k))}px" data-body="${esc(JSON.stringify(bands))}" role="img" aria-label="Verlauf: ${esc(bands.map((b) => MEASURE_UI[b.k].label).join(', '))}"></svg>
     ${fat.length > 1 ? `<span class="m small">Körperfett: Punkte sind Messungen, die Linie ist der Schnitt der letzten 4 Wochen (zuletzt ${kg(fat[fat.length - 1].avg)} %).</span>` : ''}</section>`;
