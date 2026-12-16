@@ -241,12 +241,10 @@ const checkinText = (s) => [s.soreness != null ? `Muskelkater ${s.soreness}` : '
 // ---------- views: plans ----------
 
 function backupReminder() {
-  const appSessions = Object.values(S.sessions).filter((s) => s.source === 'app');
-  if (!appSessions.length) return '';
+  const due = M.backupDue(S, S.meta.lastBackupAt);
+  if (!due) return '';
   const last = S.meta.lastBackupAt;
-  const newer = appSessions.filter((s) => !last || M.ms(s.startedAt) > M.ms(last)).length;
-  if (last && newer < 4 && daysAgo(M.dateOf(last)) < 14) return '';
-  return `<p class="m small reminder">Letzte Sicherung: ${last ? relDay(daysAgo(M.dateOf(last))) : 'noch nie'} · <button class="linklike acc" data-act="backup">Jetzt sichern</button></p>`;
+  return `<p class="m small reminder">${last ? `Letzte Sicherung ${relDay(daysAgo(M.dateOf(last)))}, seitdem neu` : 'Noch nie gesichert'}:<br>${contentText(due).replace(/(\d) /g, '$1&nbsp;')}<br><button class="linklike acc" data-act="backup">Jetzt sichern</button></p>`;
 }
 
 const WDL = ['M', 'D', 'M', 'D', 'F', 'S', 'S'];
@@ -284,7 +282,9 @@ function renderWeekCard(list, sess) {
   const hint = st.done ? '' : `<span class="m small">Auch Kurz · ${SHORT_N} zählt fürs Wochenziel.</span>`;
   const n = M.plannedNext(S);
   const next = `<button class="nextrow" data-act="nextopen">${n ? `<span><span class="m">Nächstes Training:</span> <b>${esc(nextText(n))}</b></span><span class="m">›</span>` : '<span class="linklike small">Nächstes Training festlegen</span>'}</button>`;
-  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}${next}</section>`;
+  const ago = M.measureDue(S);
+  const measure = ago ? `<button class="nextrow" data-act="measurenow"><span><span class="m">Letzte Messung:</span> <b>${relDay(ago)}</b></span><span class="small acc strong">Eintragen ›</span></button>` : '';
+  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}${next}${measure}</section>`;
 }
 
 // ---------- next training date ----------
@@ -411,11 +411,12 @@ function renderPlans() {
     if (!S.active && !S.areaSort) h += renderNextUp(sess);
     h += renderReminders();
     h += renderWeekCard(list, sess);
+    h += backupReminder();
     h += list.map((a, i) => renderArea(a, i, list.length, sess)).join('');
     if (list.length > 1) h += `<button class="linklike small sortlink" data-act="areasort">${S.areaSort ? 'Fertig' : 'Bereiche ordnen'}</button>`;
   }
   if (archived) h += `<button class="card linkrow" data-act="go" data-v="more"><span><b>Archiv</b> <span class="m">· ${plural(archived, 'älteres Paket', 'ältere Pakete')}</span></span><span class="m">›</span></button>`;
-  h += backupReminder();
+  if (!list.length) h += backupReminder();
   return h;
 }
 
@@ -1976,6 +1977,7 @@ const ACT = {
   },
 
   // diary: body measurements
+  measurenow() { S.diaryTab = 'body'; ACT.mnew(); },
   mnew() {
     const today = M.sortedMeasurements(S).find((m) => m.date === M.localDate());
     if (today) return ACT.medit({ id: today.id }); // one per day

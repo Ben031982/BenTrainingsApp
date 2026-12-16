@@ -611,6 +611,26 @@ try {
     eq('Schnitt: älter als 4 Wochen zählt nicht mehr', M.measureSeries(series, 'bodyFatPct').at(-1).avg, 23);
   }
 
+  // reminders: backup (diary and measurements count too) and measuring
+  {
+    const last = '2026-12-10T20:00:00+01:00';
+    const food = (id, at, more = {}) => ({ id, at, type: 'snack', text: 'Apfel', ...more });
+    const se = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${i}`, { id: `s${i}`, source: 'app', startedAt: `2026-12-1${i + 1}T18:00:00+01:00`, exercises: [] }]));
+    const b = { ...fresh(), foodLog: { a: food('a', '2026-12-10T12:00:00+01:00'), b: food('b', '2026-12-11T12:00:00+01:00') } };
+    const n = (r) => r && [r.sessions.length, r.foodLog.length, r.measurements.length];
+    eq('Sicherung: nichts da, keine Erinnerung', M.backupDue(fresh(), null, '2026-12-16'), null);
+    eq('Sicherung: noch nie gesichert, auch nur mit Tagebuch', n(M.backupDue(b, null, '2026-12-11')), [0, 2, 0]);
+    eq('Sicherung: nach 6 Tagen noch nicht', M.backupDue(b, last, '2026-12-16'), null);
+    eq('Sicherung: nach 7 Tagen, zählt nur Neues', n(M.backupDue(b, last, '2026-12-17')), [0, 1, 0]);
+    eq('Sicherung: nichts Neues, keine Erinnerung', M.backupDue({ ...fresh(), foodLog: { a: b.foodLog.a } }, last, '2027-01-03'), null);
+    eq('Sicherung: nachträglich geändert zählt als neu', n(M.backupDue({ ...fresh(), foodLog: { a: { ...b.foodLog.a, editedAt: '2026-12-12T09:00:00+01:00' } } }, last, '2026-12-17')), [0, 1, 0]);
+    eq('Sicherung: 4 neue Trainings sofort', [n(M.backupDue({ ...fresh(), sessions: se(3) }, last, '2026-12-14')), n(M.backupDue({ ...fresh(), sessions: se(4) }, last, '2026-12-14'))], [null, [4, 0, 0]]);
+    eq('Sicherung: Messung vom Tag der Sicherung zählt', n(M.backupDue({ ...fresh(), measurements: { m: { id: 'm', date: '2026-12-10', waistCm: 90 } } }, last, '2026-12-17')), [0, 0, 1]);
+    const ms1 = { measurements: { x: { id: 'x', date: '2026-12-07', waistCm: 91 }, y: { id: 'y', date: '2026-12-14', waistCm: 90 } } };
+    eq('Messen: ab 7 Tagen nach der letzten Messung', ['2026-12-20', '2026-12-21', '2026-12-23'].map((d) => M.measureDue(ms1, d)), [0, 7, 9]);
+    eq('Messen: ohne Messung keine Erinnerung', M.measureDue({}, '2026-12-21'), 0);
+  }
+
   // one-sided exercises: left and right are kept, the weaker side counts
   {
     const file = (over = {}, set = {}) => ({ format: 'trainingsapp', version: 1, exportedAt: '2027-01-04T10:00:00+01:00', source: 'fitnesscoach',

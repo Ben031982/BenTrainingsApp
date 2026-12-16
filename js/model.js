@@ -414,6 +414,28 @@ export const REMIND_DAYS = 3;
  * at most REMIND_DAYS away. A newer package in the same area ends the reminder.
  * [{ area, plan, daysLeft }] (daysLeft < 0: over).
  */
+/** Days after which the app reminds of a backup (when there is something new) and of measuring. */
+export const BACKUP_DAYS = 7;
+export const BACKUP_SESSIONS = 4;
+export const MEASURE_DAYS = 7;
+/** What came in since the last backup, if it is time for the next one; otherwise null. */
+export function backupDue(state, lastAt, today = localDate()) {
+  const after = (t) => !lastAt || ms(t) > ms(lastAt);
+  const changed = (x) => !!x.editedAt && after(x.editedAt);
+  const sessions = Object.values(state.sessions).filter((s) => s.source === 'app' && (after(s.startedAt) || changed(s)));
+  const foodLog = sortedFood(state).filter((f) => after(f.at) || changed(f));
+  // a measurement has no time of day: one from the day of the backup counts, rather once too often than lost
+  const measurements = sortedMeasurements(state).filter((m) => !lastAt || m.date >= dateOf(lastAt) || changed(m));
+  if (!sessions.length && !foodLog.length && !measurements.length) return null;
+  if (lastAt && sessions.length < BACKUP_SESSIONS && dayDiff(dateOf(lastAt), today) < BACKUP_DAYS) return null;
+  return { sessions, foodLog, measurements };
+}
+/** Days since the last measurement once it is time for the next one, else 0. Without any measurement the app does not ask. */
+export function measureDue(state, today = localDate()) {
+  const last = sortedMeasurements(state).at(-1);
+  const days = last ? dayDiff(last.date, today) : 0;
+  return days >= MEASURE_DAYS ? days : 0;
+}
 export function packageReminders(state, today = localDate()) {
   const out = [];
   for (const a of areas(state)) {

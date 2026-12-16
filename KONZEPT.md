@@ -82,6 +82,11 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Die schwächere Seite zählt für Bestwerte, Steigerungsvorschlag und Vorbelegung. Das passt zur Regel des Coaches, dass rechts nicht mehr macht als links.
 - Ab Januar sind zwei Übungen vorgesehen: Bizepscurls KH (gleiche `id`, weil schon bisher Seite für Seite) und Seitheben Kabel (neu). Mehr nicht, weil einseitige Übungen fast doppelt so lange dauern.
 
+**Neu in Version 2.6 (Reihenfolge vom Coach, 16.12.2026):**
+- Die Erinnerung an die Sicherung zählt auch Tagebuch und Messungen und nennt, was seitdem dazukam. Sie kommt nach 7 Tagen oder 4 Trainings, aber nur, wenn es Neues gibt, und steht jetzt direkt unter „Diese Woche“.
+- Ab 7 Tagen nach der letzten Messung steht in „Diese Woche“ die Zeile „Letzte Messung: vor 8 Tagen · Eintragen“. Wer nie gemessen hat, wird nicht gefragt.
+- Danach geplant: Bilanz je Planpaket (Anfang Januar), Kurve links/rechts (nach einigen Wochen mit dem Januar-Paket).
+
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
 Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.
