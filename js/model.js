@@ -1045,22 +1045,29 @@ export function markShared(state, ids, at = localISO(), store = 'sessions') {
 }
 
 /** Is there anything for the coach in this export besides plans and exercises? */
+/** How many trainings, diary entries and measurements the coach has not got yet. */
+export const newsCount = (state) => unsharedSessions(state).length
+  + [...Object.values(state.foodLog || {}), ...Object.values(state.measurements || {})].filter((x) => !x.sharedAt).length;
 export const hasNews = (file) => [file.sessions, file.foodLog, file.measurements].some((l) => l?.length);
 
 /**
  * Builds an export file.
  * opts.from: only trainings, diary entries and measurements on/after this date; opts.sessionIds: only
- * these trainings (no diary, no measurements); opts.unshared: only what the coach has not got yet;
- * opts.full: everything (backup).
+ * these trainings (no diary, no measurements); opts.unshared: only what the coach has not got yet, but
+ * the diary always in whole days, as half a day looks like eating too little;
+ * opts.day: only the diary of this day, sent or not; opts.full: everything (backup).
  */
 export function buildExport(state, opts = {}) {
   let sessions = Object.values(state.sessions).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
-  if (opts.unshared) sessions = unsharedSessions(state);
+  if (opts.day) sessions = [];
+  else if (opts.unshared) sessions = unsharedSessions(state);
   else if (opts.sessionIds) sessions = sessions.filter((s) => opts.sessionIds.includes(s.id));
   else if (opts.from) sessions = sessions.filter((s) => dateOf(s.startedAt) >= opts.from);
-  const pick = (list, day) => (opts.sessionIds ? [] : opts.unshared ? list.filter((x) => !x.sharedAt) : opts.from ? list.filter((x) => day(x) >= opts.from) : list);
-  const foodLog = pick(sortedFood(state), (f) => dateOf(f.at));
-  const measurements = pick(sortedMeasurements(state), (m) => m.date);
+  const pick = (list, day) => (opts.day ? list.filter((x) => day(x) === opts.day) : opts.sessionIds ? [] : opts.unshared ? list.filter((x) => !x.sharedAt) : opts.from ? list.filter((x) => day(x) >= opts.from) : list);
+  const food = sortedFood(state);
+  const newDays = new Set(food.filter((f) => !f.sharedAt).map((f) => dateOf(f.at)));
+  const foodLog = opts.unshared ? food.filter((f) => newDays.has(dateOf(f.at))) : pick(food, (f) => dateOf(f.at));
+  const measurements = opts.day ? [] : pick(sortedMeasurements(state), (m) => m.date);
   const usedPlans = new Set(sessions.map((s) => s.planId).filter(Boolean));
   const plans = opts.full
     ? Object.values(state.plans)

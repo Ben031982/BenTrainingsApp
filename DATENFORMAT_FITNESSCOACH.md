@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.5, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 2.5.1, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -476,7 +476,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 
 ### 8.3 Export auswerten
 
-Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings, Tagebucheinträge und Messungen, die du noch nicht bekommen hast, und Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Was nachträglich geändert wurde (`editedAt`), kommt dabei ein zweites Mal mit derselben `id`: Die neue Fassung ersetzt die alte. Sinnvolle Auswertungen:
+Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im gewählten Zeitraum. Meist kommt er über „An Coach senden“: Dann enthält er nur die Trainings und Messungen, die du noch nicht bekommen hast, und vom Ernährungstagebuch **ganze Tage**: Ist an einem Tag etwas neu, sind alle bisherigen Einträge dieses Tages dabei, auch schon gesendete. Doppelte erkennst du an der `id`. Der letzte Tag kann noch unvollständig sein, wenn Ben vor dem Abend sendet. Ben schickt einen Anfragetext mit (welche Trainings, Bitte um Auswertung). Wählt Ben unter „Daten“ einen Zeitraum, ist alles daraus enthalten. Im Tagebuch kann er auch einen einzelnen früheren Tag nochmal senden. Was nachträglich geändert wurde (`editedAt`), kommt dabei ein zweites Mal mit derselben `id`: Die neue Fassung ersetzt die alte. Sinnvolle Auswertungen:
 - je Übung: Gewicht und Wiederholungen über die Zeit, erreicht Ben den Zielbereich, wo stagniert er
 - Volumen je Training (Gewicht × Wiederholungen, bei `perHand` × 2, bei `perSide` nach Abschnitt 3) und je Woche
 - einseitige Übungen (`repsLeft`, `repsRight`): Hängt eine Seite über mehrere Trainings zurück, oder war es nur ein einzelner Satz?

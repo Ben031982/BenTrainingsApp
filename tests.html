@@ -556,7 +556,24 @@ try {
     eq('Zwei in derselben Minute', M.foodEntry(sf, d).id, 'f-2026-12-16-1905-2');
     eq('Tag: nach Uhrzeit sortiert', M.foodOfDay(sf, '2026-12-16').map((f) => f.id), [lunch.id, f1.id]);
     M.markShared(sf, [f1.id], '2026-12-16T20:00:00+01:00', 'foodLog');
-    eq('Export „Neue“: nur Ungesendetes', M.buildExport(sf, { unshared: true }).foodLog.map((f) => f.id), [lunch.id]);
+    const part = M.buildExport(sf, { unshared: true });
+    eq('Export „Neue“: der ganze Tag, auch schon Gesendetes', part.foodLog.map((f) => f.id), [lunch.id, f1.id]);
+    yes('Export „Neue“: ganzer Tag ohne sharedAt', part.foodLog.every((f) => !('sharedAt' in f)));
+    {
+      const at = (id, day, sent) => ({ id, at: `${day}T08:00:00+01:00`, type: 'breakfast', text: 'Müsli', ...(sent ? { sharedAt: '2026-12-16T12:00:00+01:00' } : {}) });
+      const sw = { ...fresh(), foodLog: { a: at('a', '2026-12-14', true), b: at('b', '2026-12-15', true), c: at('c', '2026-12-15', false) }, measurements: { m: { id: 'm', date: '2026-12-14', waistCm: 90, sharedAt: '2026-12-14T12:00:00+01:00' } } };
+      eq('Export „Neue“: Tage ohne Neues bleiben weg', M.buildExport(sw, { unshared: true }).foodLog.map((f) => f.id), ['b', 'c']);
+      eq('Anzahl „neu“ zählt nur Ungesendetes', M.newsCount(sw), 1);
+      sw.foodLog.c.sharedAt = '2026-12-16T12:00:00+01:00';
+      eq('Alles gesendet: nichts Neues', [M.newsCount(sw), M.hasNews(M.buildExport(sw, { unshared: true }))], [0, false]);
+      const one = M.buildExport(sw, { day: '2026-12-15' });
+      eq('Ein früherer Tag nochmal: nur sein Tagebuch, vollständig', [one.foodLog.map((f) => f.id), one.measurements, one.sessions, one.range], [['b', 'c'], [], [], { from: '2026-12-15', to: '2026-12-15' }]);
+      yes('Ein früherer Tag nochmal: Datei ist gültig', M.validateFile(one).ok);
+      sw.foodLog.d = at('d', '2026-12-14', false);
+      eq('Für einen früheren Tag nachgetragen: der ganze Tag geht mit', M.buildExport(sw, { unshared: true }).foodLog.map((f) => f.id), ['a', 'd']);
+      delete sw.foodLog.d;
+      eq('Zeitraum: immer alle Einträge', M.buildExport(sw, { from: '2026-12-14' }).foodLog.length, 3);
+    }
     const f2 = M.foodEntry(sf, { ...d, time: '18:30' }, sf.foodLog[f1.id], '2026-12-16T21:00:00+01:00');
     eq('Bearbeiten: id bleibt, ist wieder neu', [f2.id, f2.at.slice(11, 16), f2.editedAt, f2.sharedAt], [f1.id, '18:30', '2026-12-16T21:00:00+01:00', undefined]);
 

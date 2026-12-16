@@ -1195,10 +1195,13 @@ const mealChips = (on, act) => `<div class="meals" role="group" aria-label="Art"
 function renderDiary() {
   const body = S.diaryTab === 'body';
   const n = nNews();
+  const day = body ? [] : M.foodOfDay(S, diaryDay());
+  const again = day.length && day.every((f) => f.sharedAt);
   return `<header class="ah"><h1>Tagebuch</h1></header>
     <div class="seg"><button class="${body ? '' : 'on'}" data-act="diarytab" data-t="food">Essen</button><button class="${body ? 'on' : ''}" data-act="diarytab" data-t="body">Körper</button></div>
     ${body ? renderBody() : renderFood()}
-    ${n ? `<button class="btn g" data-act="sendcoach">An Coach senden (${n} neu)</button>` : ''}`;
+    ${n ? `<button class="btn g" data-act="sendcoach">An Coach senden (${n} neu)</button>` : ''}
+    ${again ? '<button class="linklike small m center" data-act="sendday">Beim Coach ✓ · diesen Tag nochmal senden</button>' : ''}`;
 }
 
 function renderFood() {
@@ -1361,8 +1364,10 @@ function diaryText({ foodLog = [], measurements = [] }) {
   if (measurements.length) parts.push(`${plural(measurements.length, 'Körpermessung', 'Körpermessungen')} (measurements)`);
   return parts.join(' und ');
 }
-const diaryAgain = ({ foodLog = [], measurements = [] }) => ([...foodLog, ...measurements].some((x) => x.editedAt)
-  ? ' Einträge mit editedAt habe ich nachträglich geändert: Falls du sie schon hast, bitte ersetzen (gleiche id).' : '');
+const diaryAgain = ({ foodLog = [], measurements = [] }) => (sentBefore({ foodLog })
+  ? ' Vom Tagebuch sind je Tag alle bisherigen Einträge dabei. Was du schon hast, erkennst du an der id, bitte nicht doppelt zählen.' : '')
+  + ([...foodLog, ...measurements].some((x) => x.editedAt)
+    ? ' Einträge mit editedAt habe ich nachträglich geändert: Falls du sie schon hast, bitte ersetzen (gleiche id).' : '');
 
 /** What an export contains: "2 Trainings · 12 Tagebucheinträge · 1 Messung". */
 const contentText = ({ sessions = [], foodLog = [], measurements = [] }) => [
@@ -1371,7 +1376,9 @@ const contentText = ({ sessions = [], foodLog = [], measurements = [] }) => [
   measurements.length ? plural(measurements.length, 'Messung', 'Messungen') : '',
 ].filter(Boolean).join(' · ');
 const countOf = (file) => ({ sessions: file.sessions.length, foodLog: file.foodLog?.length || 0, measurements: file.measurements?.length || 0 });
-const nNews = () => { const c = countOf(M.buildExport(S, { unshared: true })); return c.sessions + c.foodLog + c.measurements; };
+const nNews = () => M.newsCount(S);
+/** Diary entries in this file that the coach already has; they come along because days are sent as a whole. */
+const sentBefore = ({ foodLog = [] }) => foodLog.filter((f) => S.foodLog[f.id]?.sharedAt).length;
 
 /** Remembers that the contents of this export are with the coach, so "An Coach senden" only sends what is new. */
 async function markSent(file) {
@@ -1447,7 +1454,7 @@ function renderData() {
     ${renderPicsCard()}
     <section class="card stackc"><b>Export für Fitnesscoach</b>
       <div class="seg"><button class="${S.exportRange === 'new' ? 'on' : ''}" data-act="range" data-r="new">Neue (${nNew})</button><button class="${S.exportRange === '4w' ? 'on' : ''}" data-act="range" data-r="4w">4 Wochen</button><button class="${S.exportRange === '3m' ? 'on' : ''}" data-act="range" data-r="3m">3 Monate</button><button class="${S.exportRange === 'all' ? 'on' : ''}" data-act="range" data-r="all">Alles</button></div>
-      <span class="m small">${M.hasNews(exp) ? `${contentText(exp)} · ${fmtShort(exp.range.from)}–${fmtShort(exp.range.to)}` : S.exportRange === 'new' ? 'Alles schon beim Coach' : 'Nichts in diesem Zeitraum'}<br>Mit Anfragetext; danach gilt alles davon als gesendet.</span>
+      <span class="m small">${M.hasNews(exp) ? `${contentText(exp)} · ${fmtShort(exp.range.from)}–${fmtShort(exp.range.to)}${S.exportRange === 'new' && sentBefore(exp) ? '<br>Das Tagebuch geht immer in ganzen Tagen mit, auch schon Gesendetes.' : ''}` : S.exportRange === 'new' ? 'Alles schon beim Coach. Nochmal senden: einen Zeitraum wählen.' : 'Nichts in diesem Zeitraum'}<br>Mit Anfragetext; danach gilt alles davon als gesendet.</span>
       <div class="row2"><button class="btn p" data-act="shareexport">Teilen …</button><button class="btn" data-act="copyexport">Kopieren</button></div>
     </section>
     <section class="card stackc"><b>Sicherung</b>
@@ -1859,6 +1866,10 @@ const ACT = {
     await markSent(file);
     await setMeta('packageRequests', { ...(S.meta.packageRequests || {}), [id]: M.localDate() });
     render();
+  },
+  async sendday() {
+    const day = diaryDay();
+    await sendFile(M.buildExport(S, { day }), `tagebuch-${day}.json`, 'Tagebuch-Tag nochmal gesendet');
   },
   async sendcoach() {
     const file = M.buildExport(S, { unshared: true });
