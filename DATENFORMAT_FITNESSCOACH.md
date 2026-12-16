@@ -359,7 +359,7 @@ Ausdauer-Einträge zählen in der App nicht als Sätze und fließen nicht in Vol
 
 ## 5a. `foodLog` – Ernährungstagebuch
 
-Mehrere Einträge pro Tag, in Alltagssprache mit ungefährer Menge. Es gibt absichtlich keine Kalorien, keine Gewichte und keine Lebensmittel-Datenbank.
+Mehrere Einträge pro Tag, in Alltagssprache mit ungefährer Menge. Die App speichert absichtlich keine Kalorien, keine Gewichte und hat keine Lebensmittel-Datenbank. Kalorien und Eiweiß schätzt der Fitnesscoach aus dem Freitext (Abschnitt 8.3).
 
 ```json
 {
@@ -484,7 +484,7 @@ Ein App-Export enthält Katalog, alle aktiven Planpakete und die Trainings im ge
 - Trainingshäufigkeit (Abstand zwischen `startedAt`, Wochenziel `perWeek`, nur für Gym), Kurzversionen (`short`), ausgelassene Übungen (`skipped`), Notizen und Beschwerden
 - Muskelkater (`soreness`) und Tagesform (`energy`): Hängen schwache Trainings mit hohem Muskelkater oder schlechter Tagesform zusammen? Fehlen die Felder, hat Ben die Abfrage übersprungen; nicht nachfragen
 - echte Pausen aus den `at`-Zeitpunkten
-- Ernährungstagebuch (`foodLog`): Muster statt Kalorien, z. B. Regelmäßigkeit, Snacks am Abend, Eiweißquellen, Getränke. Mengen nicht in Gramm oder Kalorien umrechnen
+- Ernährungstagebuch (`foodLog`): Muster auswerten, z. B. Regelmäßigkeit, Snacks am Abend, Eiweißquellen, Getränke. Zusätzlich Kalorien und Eiweiß pro Tag grob schätzen, immer als Spanne und klar als Schätzung gekennzeichnet (Zielrahmen laut Projektwissen). Bei unklaren Mengen eher nachfragen als raten.
 - Messungen (`measurements`): Bauchumfang ist der wichtigste Wert, Gewicht der zweite. Körperfett von der Waage schwankt stark, deshalb den Schnitt über 4 Wochen betrachten. `note` vor der Bewertung lesen
 - Ersatzübungen (`replaces`): Wie oft war welches Gerät belegt? Aufwärmsätze (`warmupSets`) nicht mitzählen
 - Ausdauer: Dauer, Steigung und Tempo über die Zeit, dazu die Atmung (`effort`)
