@@ -54,6 +54,7 @@ const relDay = (n) => (n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const exName = (id) => S.exercises[id]?.name || id;
 const perHand = (id) => S.exercises[id]?.load === 'perHand';
+const perSide = (id) => !!S.exercises[id]?.perSide;
 /** Cardio values, e.g. "10 min · 9 % · 5 km/h" or "15 min · Stufe 5 · 22 Schläge/min"; only values that are set. */
 function cardioText(c) {
   const parts = [`${kg(c.minutes)} min`];
@@ -82,18 +83,22 @@ function clampCardio(k, v, plan = false) {
   return Math.min(u.max, Math.max(u.min ?? 0, r));
 }
 const cardioVal = (k, v) => (CARDIO_UI[k].dec ? kg(v ?? 0) : String(v ?? 0));
-const rowText = (r) => (M.isCardio(r) ? cardioText(r) : `${kg(r.weightKg)} kg × ${r.reps}`);
+const rowText = (r) => (M.isCardio(r) ? cardioText(r) : `${kg(r.weightKg)} kg × ${repsText(r)}`);
+const repsText = (r) => (!M.hasSides(r) ? r.reps : r.repsLeft === r.repsRight ? `${r.reps} je Seite` : `links ${r.repsLeft}, rechts ${r.repsRight}`);
+const unevenText = (r) => (M.hasSides(r) && r.repsLeft !== r.repsRight ? `zählt als ${r.reps}` : '');
 function targetText(t, exerciseId) {
   if (M.isCardio(t)) return cardioText(t);
   const reps = t.repsMin === t.repsMax ? t.repsMin : `${t.repsMin}–${t.repsMax}`;
-  return `${t.sets} × ${reps} · ${kg(t.weightKg)} kg${perHand(exerciseId) ? ' je Hand' : ''}`;
+  return `${t.sets} × ${reps}${perSide(exerciseId) ? ' je Seite' : ''} · ${kg(t.weightKg)} kg${perHand(exerciseId) ? ' je Hand' : ''}`;
 }
 function setsText(sets) {
   if (!sets.length) return '–';
   if (sets.some(M.isCardio)) return sets.map((s) => (M.isCardio(s) ? cardioText(s) : `${kg(s.weightKg)}×${s.reps}`)).join(' · ');
   const w = sets[0].weightKg;
-  if (sets.every((s) => s.weightKg === w)) return `${kg(w)} × ${sets.map((s) => s.reps).join(' · ')}`;
-  return sets.map((s) => `${kg(s.weightKg)}×${s.reps}`).join(' · ');
+  const reps = (s) => (M.hasSides(s) && s.repsLeft !== s.repsRight ? `L${s.repsLeft}/R${s.repsRight}` : s.reps);
+  const side = sets.some(M.hasSides) ? ' je Seite' : '';
+  if (sets.every((s) => s.weightKg === w)) return `${kg(w)} × ${sets.map(reps).join(' · ')}${side}`;
+  return `${sets.map((s) => `${kg(s.weightKg)}×${reps(s)}`).join(' · ')}${side}`;
 }
 const slug = (s) => String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -478,7 +483,7 @@ function renderPlanEdit() {
         ${changed ? `<div class="actfoot"><span></span><button class="linklike small" data-act="pereset" data-i="${i}">Zurücksetzen</button></div>` : ''}` : open ? `<div class="pegrid">
           <div class="pefield"><span class="lbl">Gewicht</span>${pstepper(i, 'weightKg', x.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal')}</div>
           <div class="pefield"><span class="lbl">Anzahl Sätze</span>${pstepper(i, 'sets', x.sets, x.sets === 1 ? 'Satz' : 'Sätze', 'numeric')}</div>
-          <div class="pefield"><span class="lbl">Wiederholungen</span><div class="pereps">${pstepper(i, 'repsMin', x.repsMin, 'von', 'numeric', true)}<span class="m">–</span>${pstepper(i, 'repsMax', x.repsMax, 'bis', 'numeric', true)}</div></div>
+          <div class="pefield"><span class="lbl">Wiederholungen${perSide(x.exerciseId) ? ' je Seite' : ''}</span><div class="pereps">${pstepper(i, 'repsMin', x.repsMin, 'von', 'numeric', true)}<span class="m">–</span>${pstepper(i, 'repsMax', x.repsMax, 'bis', 'numeric', true)}</div></div>
         </div>
         <div class="actfoot"><span class="m small">+ und – ändern um <button class="chip" data-act="pestep" data-i="${i}" aria-label="Gewichtsschritt ${kg(stepFor(x.exerciseId))} kg, tippen zum Ändern">${kg(stepFor(x.exerciseId))} kg</button></span>${changed ? `<button class="linklike small" data-act="pereset" data-i="${i}">Zurücksetzen</button>` : ''}</div>` : ''}
     </article>`;
@@ -523,10 +528,10 @@ const exDone = (x) => x.rows.length > 0 && x.rows.every((r) => r.done);
 const curEx = () => S.active.exercises[S.active.cur];
 const curRow = () => { const x = curEx(); return x.rows[x.sel]; };
 
-function stepper(kind, value, unit, mode) {
-  return `<div class="step">
+function stepper(kind, value, unit, mode, small = false) {
+  return `<div class="step${small ? ' sm' : ''}">
     <button data-act="dec" data-k="${kind}" aria-label="${unit} weniger">–</button>
-    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind === 'r' ? esc(value) : CARDIO_UI[kind] ? esc(cardioVal(kind, value)) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
+    <label><input class="num" data-change="num" data-k="${kind}" inputmode="${mode}" autocomplete="off" value="${kind.startsWith('reps') ? esc(value) : CARDIO_UI[kind] ? esc(cardioVal(kind, value)) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="inc" data-k="${kind}" aria-label="${unit} mehr">+</button>
   </div>`;
 }
@@ -587,7 +592,7 @@ function renderTraining() {
       : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>${picThumb(x.exerciseId, x.name)}</div></div>`;
   h += coachNotes(x).map((q) => `<div class="cnote small"><b>${esc(q.label)}:</b> ${esc(q.text)}</div>`).join('');
   if (x.hint && !x.hintTaken && done === 0 && !x.skipped) {
-    h += `<div class="hint"><span class="small"><b>Ziel erreicht:</b> letztes Mal alle Sätze mit ${x.hint.repsMax} Wdh.<br>Heute ${kg(x.hint.toKg)} kg?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
+    h += `<div class="hint"><span class="small"><b>Ziel erreicht:</b> letztes Mal alle Sätze mit ${x.hint.repsMax} Wdh.${perSide(x.exerciseId) ? ' je Seite' : ''}<br>Heute ${kg(x.hint.toKg)} kg?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
   } else if (x.hintTaken) {
     h += `<div class="small m">Steigerung übernommen: ${kg(x.hint.fromKg)} → ${kg(x.hint.toKg)} kg${done === 0 ? ' · <button class="linklike" data-act="unhint">rückgängig</button>' : ''}</div>`;
   }
@@ -601,7 +606,9 @@ function renderTraining() {
       </div>`;
     } else if (i === x.sel && !x.skipped) {
       h += `<div class="act">
-        <div class="row2">${stepper('w', r.weightKg, 'kg', 'decimal')}${stepper('r', r.reps, 'Wdh.', 'numeric')}</div>
+        <div class="row2">${stepper('w', r.weightKg, 'kg', 'decimal')}${M.hasSides(r) ? '' : stepper('reps', r.reps, r.warm && perSide(x.exerciseId) ? 'Wdh. je Seite' : 'Wdh.', 'numeric')}</div>
+        ${M.hasSides(r) ? `<div class="sides">${stepper('repsLeft', r.repsLeft, 'Links', 'numeric', true)}${stepper('repsRight', r.repsRight, 'Rechts', 'numeric', true)}</div>
+        ${r.repsLeft !== r.repsRight ? `<div class="m small">Es zählt die schwächere Seite: ${r.reps} Wiederholungen.</div>` : r.ownRight ? '' : '<div class="m small">Rechts zählt mit, bis du Rechts selbst änderst.</div>'}` : ''}
         <div class="actfoot"><span class="m small">${rowLabel(x, i, true)}</span>
           ${canDelete(x, i) ? `<button class="linklike small" data-act="delset">${r.warm ? 'Aufwärmsatz weglassen' : 'Satz entfernen'}</button>` : ''}</div>
         ${raiseLine(x)}
@@ -609,7 +616,7 @@ function renderTraining() {
       </div>`;
     } else {
       h += `<button class="set ${r.done ? 'd' : 'w'} ${r.warm ? 'warm' : ''}" data-act="sel" data-i="${i}"><span class="n">${M.isCardio(r) ? '' : r.warm ? 'A' : workNo(x, i)}</span>
-        <span>${r.warm ? '<span class="m small">Aufwärmen</span> ' : ''}<b>${esc(rowText(r))}</b>${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : r.done && !r.warm && i !== x.lastDone ? ' <span class="chip mini m">bewerten</span>' : ''}</span>
+        <span>${r.warm ? '<span class="m small">Aufwärmen</span> ' : ''}<b>${esc(rowText(r))}</b>${unevenText(r) ? ` <span class="m small nowrap">${unevenText(r)}</span>` : ''}${r.effort ? ` <span class="chip on mini">${M.EFFORT_LABEL[r.effort]}</span>` : r.done && !r.warm && i !== x.lastDone ? ' <span class="chip mini m">bewerten</span>' : ''}</span>
         <span class="ck">${r.done ? I.check : ''}</span></button>`;
     }
     if (i === x.lastDone && r.done && !r.warm && i !== x.sel) h += effortRow(i, r, workNo(x, i));
@@ -749,7 +756,7 @@ function startTraining(planId, dayId, short = false, check = {}) {
 function exerciseRows(plan, sess, exerciseId, target, { changedAt, warmup, replaces } = {}) {
   const hist = M.exerciseHistory(sess, exerciseId);
   const t = { ...target, changedAt };
-  const work = M.prefillSets(t, plan, hist).map((r) => ({ ...r, done: false }));
+  const work = M.prefillSets(t, plan, hist, perSide(exerciseId)).map((r) => ({ ...r, done: false }));
   const warm = warmup && !M.isCardio(target) && work.length
     ? M.warmupSets(work[0].weightKg, stepFor(exerciseId)).map((r) => ({ ...r, warm: true, done: false }))
     : [];
@@ -846,7 +853,7 @@ function renderFinish() {
   const pbs = M.personalBests(S, s, M.sortedSessions(S));
   if (pbs.length) {
     h += `<section class="card pb"><div class="ah"><b>${I.flameSm}${pbs.length === 1 ? 'Neuer Bestwert' : 'Neue Bestwerte'}</b><span class="m small">seit Planstart</span></div>
-      ${pbs.map((b) => `<div class="li"><span>${esc(b.name)}</span><span class="right"><b>${kg(b.weightKg)} kg × ${b.reps}</b><br><span class="m small">vorher ${kg(b.before.weightKg)} × ${b.before.reps}</span></span></div>`).join('')}</section>`;
+      ${pbs.map((b) => `<div class="li"><span>${esc(b.name)}</span><span class="right"><b>${kg(b.weightKg)} kg × ${b.reps}${perSide(b.exerciseId) ? ' je Seite' : ''}</b><br><span class="m small">vorher ${kg(b.before.weightKg)} × ${b.before.reps}</span></span></div>`).join('')}</section>`;
   }
   // cardio: the values instead of a set count
   const rows = s.exercises.filter((x) => x.sets.some(M.isCardio)).map((x) => `<div class="li"><span>${esc(x.name)}</span><span class="right">${esc(x.sets.filter(M.isCardio).map(cardioText).join(' + '))}</span></div>`);
@@ -1080,7 +1087,7 @@ function renderSession() {
     <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span>${checkinText(s) ? `<br><span class="m small">${esc(checkinText(s))}</span>` : ''}${s.editedAt ? `<br><span class="m small">nachträglich geändert am ${fmtDay(s.editedAt)}</span>` : ''}</header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
     <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
-      <span class="right">${x.skipped ? '<span class="m">nicht gemacht</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${st.reps}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
+      <span class="right">${x.skipped ? '<span class="m">nicht gemacht</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : `${kg(st.weightKg)} × ${repsText(st)}`)}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
     ${s.source === 'app' ? `<button class="btn" data-act="editsession" data-id="${esc(s.id)}">Bearbeiten / nachtragen</button>${s.sharedAt ? '' : sendButton(s)}` : ''}
     <div class="row2"><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Teilen</button><button class="btn danger" data-act="delsession" data-id="${esc(s.id)}">Löschen</button></div>`;
 }
@@ -1091,11 +1098,11 @@ function renderSession() {
 const seKeys = (x, st) => [...new Set([...M.cardioKeysOf(x.target || st), ...M.cardioKeysOf(st)])];
 const seDirty = () => JSON.stringify(S.sessEdit.draft) !== S.sessEdit.orig;
 
-function sstepper(i, j, k, value, unit, mode) {
+function sstepper(i, j, k, value, unit, mode, small = false) {
   const at = `data-i="${i}" data-j="${j}" data-k="${k}"`;
-  return `<div class="step">
+  return `<div class="step${small ? ' sm' : ''}">
     <button data-act="sedec" ${at} aria-label="${unit} weniger">–</button>
-    <label><input class="num" data-change="senum" ${at} inputmode="${mode}" autocomplete="off" value="${k === 'reps' ? esc(value) : CARDIO_UI[k] ? esc(cardioVal(k, value)) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
+    <label><input class="num" data-change="senum" ${at} inputmode="${mode}" autocomplete="off" value="${k.startsWith('reps') ? esc(value) : CARDIO_UI[k] ? esc(cardioVal(k, value)) : esc(kg(value))}" aria-label="${unit}"><small>${unit}</small></label>
     <button data-act="seinc" ${at} aria-label="${unit} mehr">+</button>
   </div>`;
 }
@@ -1105,7 +1112,9 @@ function renderSessEditSet(x, i, st, j) {
   return `<div class="seset"><div class="ah"><b class="small">${cardio ? 'Werte' : `Satz ${j + 1}`}</b><button class="linklike small" data-act="sedel" data-i="${i}" data-j="${j}">Entfernen</button></div>
     ${cardio
       ? seKeys(x, st).map((k) => `<div class="pefield"><span class="lbl">${CARDIO_UI[k].label}</span>${sstepper(i, j, k, st[k], CARDIO_UI[k].unit, CARDIO_UI[k].dec ? 'decimal' : 'numeric')}</div>`).join('')
-      : sstepper(i, j, 'weightKg', st.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal') + sstepper(i, j, 'reps', st.reps, 'Wdh.', 'numeric')}
+      : sstepper(i, j, 'weightKg', st.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal') + (M.hasSides(st)
+        ? `<div class="sides">${sstepper(i, j, 'repsLeft', st.repsLeft, 'Links', 'numeric', true)}${sstepper(i, j, 'repsRight', st.repsRight, 'Rechts', 'numeric', true)}</div>`
+        : sstepper(i, j, 'reps', st.reps, 'Wdh.', 'numeric'))}
     <div class="effort"><span class="m small">${cardio ? 'Wie war die Atmung?' : 'Wie war der Satz?'}</span>${M.EFFORTS.map((e) => `<button class="chip ${st.effort === e ? 'on' : ''}" data-act="seeffort" data-i="${i}" data-j="${j}" data-e="${e}">${M.EFFORT_LABEL[e]}</button>`).join('')}</div></div>`;
 }
 
@@ -1144,7 +1153,8 @@ function seSet(i, j, k, v) {
   const st = S.sessEdit.draft.exercises[+i]?.sets[+j];
   if (!st || Number.isNaN(v) || v < 0) return;
   if (CARDIO_UI[k]) setCardio(st, k, v);
-  else st[k] = k === 'reps' ? Math.round(v) : M.roundKg(v);
+  else if (k.startsWith('reps')) M.setReps(st, k, Math.round(v));
+  else st[k] = M.roundKg(v);
 }
 function seAdjust({ i, j, k }, dir) {
   const x = S.sessEdit.draft.exercises[+i];
@@ -1727,7 +1737,7 @@ const ACT = {
   hint() {
     const x = curEx();
     x.hintTaken = true;
-    x.rows.forEach((r) => { if (!r.done && !r.warm) { r.weightKg = x.hint.toKg; r.reps = x.hint.reps; } });
+    x.rows.forEach((r) => { if (!r.done && !r.warm) { r.weightKg = x.hint.toKg; M.setReps(r, 'reps', x.hint.reps); } });
     const warm = M.warmupSets(x.hint.toKg, stepFor(x.exerciseId));
     x.rows.filter((r) => r.warm).forEach((r, i) => { if (!r.done && warm[i]) r.weightKg = warm[i].weightKg; });
     log('info', 'Steigerung übernommen', { exercise: x.exerciseId, to: x.hint.toKg });
@@ -1736,13 +1746,13 @@ const ACT = {
   unhint() {
     const x = curEx();
     x.hintTaken = false;
-    x.rows.forEach((r, i) => { if (!r.done && x.orig[i]) { r.weightKg = x.orig[i].weightKg; r.reps = x.orig[i].reps; } });
+    x.rows.forEach((r, i) => { if (!r.done && x.orig[i]) { Object.assign(r, x.orig[i]); delete r.ownRight; } });
     saveActive(); render();
   },
   addset() {
     const x = curEx();
     const l = x.rows[x.rows.length - 1] || { weightKg: x.target.weightKg, reps: x.target.repsMin };
-    x.rows.push({ weightKg: l.weightKg, reps: l.reps, done: false });
+    x.rows.push({ ...M.strengthSet(l.weightKg, l.reps, l.warm || !x.rows.length ? perSide(x.exerciseId) : M.hasSides(l)), done: false });
     x.sel = x.rows.length - 1;
     x.skipped = false;
     saveActive(); render();
@@ -1896,7 +1906,7 @@ const ACT = {
   seadd({ i }) {
     const x = S.sessEdit.draft.exercises[+i];
     const l = x.sets[x.sets.length - 1];
-    if (l) x.sets.push({ weightKg: l.weightKg, reps: l.reps });
+    if (l) x.sets.push(M.strengthSet(l.weightKg, l.reps, M.hasSides(l)));
     else x.sets = M.setsToAdd(S, S.sessions[S.sessEdit.id], x);
     render();
   },
@@ -2176,7 +2186,7 @@ function adjust(k, dir) {
   if (!r) return;
   if (CARDIO_UI[k]) setCardio(r, k, (r[k] ?? 0) + dir * fieldStep(k, x.exerciseId));
   else if (k === 'w') setWeight(x, Math.max(0, M.roundKg(r.weightKg + dir * stepFor(x.exerciseId))));
-  else r.reps = Math.max(0, r.reps + dir);
+  else M.setReps(r, k, Math.max(0, r[k] + dir), true);
   saveActive();
   render();
 }
@@ -2208,7 +2218,7 @@ const CHANGE = {
     const v = M.parseNum(el.value);
     if (CARDIO_UI[el.dataset.k]) { if (!Number.isNaN(v) && v >= 0) setCardio(r, el.dataset.k, v); }
     else if (el.dataset.k === 'w') { if (!Number.isNaN(v) && v >= 0) setWeight(curEx(), M.roundKg(v)); }
-    else if (Number.isInteger(v) && v >= 0) r.reps = v;
+    else if (Number.isInteger(v) && v >= 0) M.setReps(r, el.dataset.k, v, true);
     saveActive();
     renderSoon();
   },

@@ -15,6 +15,20 @@ const TREADMILL_KEYS = ['inclinePct', 'speedKmh'];
 /** Cardio targets and sets carry minutes (plus optional machine values) instead of sets, reps and weight. */
 export const isCardio = (x) => x?.minutes != null;
 
+// exercises done one arm or leg after the other (catalog: perSide): a set keeps both sides, `reps` is the weaker one
+export const hasSides = (s) => s?.repsLeft != null;
+export const strengthSet = (weightKg, reps, perSide = false) => ({ weightKg, reps, ...(perSide ? { repsLeft: reps, repsRight: reps } : {}) });
+const sidesOf = (s) => (hasSides(s) ? { repsLeft: s.repsLeft, repsRight: s.repsRight } : {});
+/** Sets the repetitions of a set. k: reps (both sides), repsLeft or repsRight. follow: right goes along with left until it was changed itself. */
+export function setReps(s, k, v, follow = false) {
+  if (!hasSides(s)) { s.reps = v; return; }
+  const together = k === 'reps' || (follow && k === 'repsLeft' && !s.ownRight && s.repsLeft === s.repsRight);
+  if (k !== 'repsRight') s.repsLeft = v;
+  if (k === 'repsRight' || together) s.repsRight = v;
+  if (follow && k === 'repsRight') s.ownRight = true;
+  s.reps = Math.min(s.repsLeft, s.repsRight);
+}
+
 /**
  * The cardio values to show and record for a target: minutes plus every value the plan sets.
  * Incline and speed come as a pair, so a treadmill always shows both.
@@ -163,6 +177,8 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
     if (e?.kind != null && !KINDS.includes(e.kind)) err(`${w}: „kind“ muss strength oder cardio sein.`);
     if (e?.kind === 'cardio' ? e?.load != null && !LOADS.includes(e.load) : !LOADS.includes(e?.load)) err(`${w}: „load“ muss total, perHand oder bodyweightPlus sein.`);
     if (e?.stepKg != null && !(isNum(e.stepKg) && e.stepKg > 0)) err(`${w}: „stepKg“ muss eine Zahl > 0 sein.`);
+    if (e?.perSide != null && typeof e.perSide !== 'boolean') err(`${w}: „perSide“ muss true oder false sein.`);
+    else if (e?.perSide && e.kind === 'cardio') err(`${w}: „perSide“ gibt es nur bei Kraftübungen.`);
     if (e?.aliases != null && !Array.isArray(e.aliases)) err(`${w}: „aliases“ muss eine Liste sein.`);
     if (e?.setup != null && typeof e.setup !== 'string') err(`${w}: „setup“ muss Text sein.`);
     if (e?.image != null && !isImage(e.image)) err(`${w}: „image“ muss eine SVG-Zeichnung sein (beginnt mit <svg, höchstens 20 KB, ohne Skripte).`);
@@ -258,6 +274,10 @@ export function validateFile(obj, knownExerciseIds = new Set()) {
           if (!(isNum(st.minutes) && st.minutes >= 0)) err(`${wx}, Satz ${m + 1}: „minutes“ ungültig.`);
           cardioOptional(st, `${wx}, Satz ${m + 1}`);
         } else if (!(isNum(st?.weightKg) && st.weightKg >= 0 && isInt(st?.reps) && st.reps >= 0)) err(`${wx}, Satz ${m + 1}: „weightKg“ oder „reps“ ungültig.`);
+        else if (st.repsLeft != null || st.repsRight != null) {
+          if (![st.repsLeft, st.repsRight].every((n) => isInt(n) && n >= 0)) err(`${wx}, Satz ${m + 1}: „repsLeft“ und „repsRight“ müssen beide ganze Zahlen ≥ 0 sein.`);
+          else if (st.reps !== Math.min(st.repsLeft, st.repsRight)) err(`${wx}, Satz ${m + 1}: „reps“ muss die schwächere Seite sein (${Math.min(st.repsLeft, st.repsRight)}).`);
+        }
         if (st?.effort != null && !EFFORTS.includes(st.effort)) err(`${wx}, Satz ${m + 1}: „effort“ muss easy, ok oder hard sein.`);
       });
     });
@@ -677,7 +697,7 @@ function sincePlanStart(plan, hist, target = {}) {
 }
 
 /** Pre-filled sets: last values since the plan started, otherwise the plan target. */
-export function prefillSets(target, plan, hist) {
+export function prefillSets(target, plan, hist, perSide = false) {
   let since = sincePlanStart(plan, hist, target);
   // last time logged in the other form (e.g. treadmill as reps before cardio fields existed): use the plan
   if (since && !since.entry.sets.every((s) => isCardio(s) === isCardio(target))) since = null;
@@ -691,9 +711,9 @@ export function prefillSets(target, plan, hist) {
   for (let i = 0; i < target.sets; i++) {
     if (since) {
       const s = since.entry.sets[Math.min(i, since.entry.sets.length - 1)];
-      rows.push({ weightKg: s.weightKg, reps: s.reps });
+      rows.push(strengthSet(s.weightKg, s.reps, perSide));
     } else {
-      rows.push({ weightKg: target.weightKg, reps: target.repsMin });
+      rows.push(strengthSet(target.weightKg, target.repsMin, perSide));
     }
   }
   return rows;
@@ -824,7 +844,7 @@ export function finishSession(active, endedAt = localISO()) {
           return s;
         });
         const sets = x.rows.filter((r) => r.done && !r.warm).map((r) => {
-          const s = isCardio(r) ? cardioPart(r) : { weightKg: r.weightKg, reps: r.reps };
+          const s = isCardio(r) ? cardioPart(r) : { weightKg: r.weightKg, reps: r.reps, ...sidesOf(r) };
           if (r.effort) s.effort = r.effort;
           if (r.at) s.at = r.at;
           return s;
@@ -864,9 +884,10 @@ export function addableExercises(state, session) {
 /** Sets to start with when an exercise without sets is filled in later: as pre-filled in a training, all target sets. */
 export function setsToAdd(state, session, { exerciseId, target }) {
   const hist = exerciseHistory(sortedSessions(state).filter((s) => ms(s.startedAt) < ms(session.startedAt)), exerciseId);
-  if (target) return prefillSets(target, state.plans[session.planId] || { startDate: '0000-01-01' }, hist);
-  if (hist.length) return hist[0].entry.sets.map(({ effort, at, ...s }) => s);
-  return [state.exercises[exerciseId]?.kind === 'cardio' ? { minutes: 10 } : { weightKg: 0, reps: 10 }];
+  const perSide = !!state.exercises[exerciseId]?.perSide;
+  if (target) return prefillSets(target, state.plans[session.planId] || { startDate: '0000-01-01' }, hist, perSide);
+  if (hist.length) return hist[0].entry.sets.map(({ effort, at, ...s }) => (isCardio(s) ? s : strengthSet(s.weightKg, s.reps, perSide)));
+  return [state.exercises[exerciseId]?.kind === 'cardio' ? { minutes: 10 } : strengthSet(0, 10, perSide)];
 }
 
 /**

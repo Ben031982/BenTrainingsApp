@@ -76,7 +76,11 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - **Essen:** Art, Freitext mit grober Menge, Uhrzeit. Ohne Wiegen, Kalorien und Datenbank. Die Art ist nach der Uhrzeit vorgewählt. Wer abends „Mittag“ antippt, bekommt die übliche Mittagszeit statt 21 Uhr (Hinweis des Coaches); die App lernt sie aus den letzten Einträgen. Häufige Einträge stehen zum Antippen darunter. Tagesansicht mit Bearbeiten und Löschen.
 - **Körper:** Datum, Bauchumfang, Gewicht, Körperfett, Notiz (Wunsch des Coaches, für Ausreißer). Alle drei Werte in einer Grafik mit gemeinsamer Zeitachse, schon ab der ersten Messung (2.4.3, Bens Wunsch): Bauchumfang groß als Hauptkurve, darunter Gewicht als zweite Kurve und Körperfett als Punkte mit 4-Wochen-Schnitt. Darüber steht immer die aktuelle Messung mit den drei Werten nebeneinander; eine Liste der Einzelwerte gibt es nicht, nur einen Link zum Korrigieren älterer Messungen (2.4.4). Jeder Wert hat seine eigene Skala, weil cm, kg und % auf einer Achse schwer zu lesen sind.
 - **Daten:** `foodLog` und `measurements` in Format-Version 1; gleiche `id` ersetzt beim Import. „An Coach senden“ und der Export nehmen beides mit, „Teilen“ eines einzelnen Trainings nicht. Das hebt die frühere Entscheidung „Körpergewicht gestrichen“ auf.
-- **Danach geplant:** links und rechts getrennt für einseitige Übungen kommt als 2.5 bis Ende Dezember.
+
+**Neu in Version 2.5 (Idee des Coaches, abgestimmt 16.12.2026):** Links und rechts getrennt für Übungen, die der Coach im Katalog mit `perSide` markiert.
+- Ein Gewicht, zwei Felder für die Wiederholungen, einmal abhaken und eine Pause je Satz. Rechts zählt mit links mit, bis Ben rechts selbst ändert; so bleibt es ohne Unterschied bei gleich viel Tippen.
+- Die schwächere Seite zählt für Bestwerte, Steigerungsvorschlag und Vorbelegung. Das passt zur Regel des Coaches, dass rechts nicht mehr macht als links.
+- Ab Januar sind zwei Übungen vorgesehen: Bizepscurls KH (gleiche `id`, weil schon bisher Seite für Seite) und Seitheben Kabel (neu). Mehr nicht, weil einseitige Übungen fast doppelt so lange dauern.
 
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 

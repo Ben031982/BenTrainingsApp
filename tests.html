@@ -594,6 +594,60 @@ try {
     eq('Schnitt: älter als 4 Wochen zählt nicht mehr', M.measureSeries(series, 'bodyFatPct').at(-1).avg, 23);
   }
 
+  // one-sided exercises: left and right are kept, the weaker side counts
+  {
+    const file = (over = {}, set = {}) => ({ format: 'trainingsapp', version: 1, exportedAt: '2027-01-04T10:00:00+01:00', source: 'fitnesscoach',
+      exercises: [{ id: 'seitheben-kabel', name: 'Seitheben Kabel', load: 'total', perSide: true, ...over }],
+      plans: [{ id: 'plan-seite', name: 'Seite', createdAt: '2027-01-01T10:00:00+01:00', startDate: '2027-01-04', progression: 'double', defaultRestSec: 90, days: [{ id: 'A', name: 'Plan A', exercises: [{ exerciseId: 'seitheben-kabel', sets: 2, repsMin: 8, repsMax: 12, weightKg: 5 }] }] }],
+      sessions: [{ id: 's-2027-01-05-1800', source: 'app', planId: 'plan-seite', dayId: 'A', dayName: 'Plan A', startedAt: '2027-01-05T18:00:00+01:00',
+        exercises: [{ exerciseId: 'seitheben-kabel', name: 'Seitheben Kabel', target: null, sets: [{ weightKg: 5, reps: 8, repsLeft: 10, repsRight: 8, ...set }] }] }] });
+    const ok = (f) => M.validateFile(f).ok;
+    yes('Je Seite: Datei ist gültig', ok(file()), M.validateFile(file()).errors.join(' | '));
+    yes('Je Seite: „perSide“ muss true oder false sein', !ok(file({ perSide: 'ja' })));
+    yes('Je Seite: nicht bei Ausdauer', !M.validateFile({ ...file(), plans: [], sessions: [], exercises: [{ id: 'rad', name: 'Rad', kind: 'cardio', perSide: true }] }).ok);
+    yes('Je Seite: nur eine Seite angegeben ist ungültig', !ok(file({}, { repsRight: null })));
+    yes('Je Seite: „reps“ muss die schwächere Seite sein', !ok(file({}, { reps: 10 })));
+
+    const ss = fresh();
+    M.applyImport(ss, M.validateFile(file()).data);
+    const { perSide, ...without } = file().exercises[0];
+    M.applyImport(ss, { exercises: [without], plans: [], sessions: [], source: 'fitnesscoach' });
+    eq('Je Seite: Markierung bleibt, wenn der Coach sie weglässt', ss.exercises['seitheben-kabel'].perSide, true);
+
+    const pl = ss.plans['plan-seite'];
+    const tg = M.targetOf(pl.days[0].exercises[0]);
+    const h = M.exerciseHistory(M.sortedSessions(ss), 'seitheben-kabel');
+    eq('Je Seite: ohne Verlauf beide Seiten mit dem Planwert', M.prefillSets(tg, pl, [], true)[0], { weightKg: 5, reps: 8, repsLeft: 8, repsRight: 8 });
+    eq('Je Seite: beide Seiten mit dem Wert der schwächeren', M.prefillSets({ ...tg, sets: 1 }, pl, h, true), [{ weightKg: 5, reps: 8, repsLeft: 8, repsRight: 8 }]);
+    eq('Nicht mehr je Seite: nur die Wiederholungen', M.prefillSets({ ...tg, sets: 1 }, pl, h), [{ weightKg: 5, reps: 8 }]);
+    eq('Je Seite: Nachtragen mit beiden Seiten', M.setsToAdd(ss, { planId: 'plan-seite', startedAt: '2027-01-08T18:00:00+01:00' }, { exerciseId: 'seitheben-kabel', target: null }), [{ weightKg: 5, reps: 8, repsLeft: 8, repsRight: 8 }]);
+
+    const r = M.strengthSet(5, 8, true);
+    M.setReps(r, 'repsLeft', 10, true);
+    eq('Je Seite: rechts zählt mit', [r.reps, r.repsLeft, r.repsRight], [10, 10, 10]);
+    M.setReps(r, 'repsRight', 8, true);
+    eq('Je Seite: die schwächere Seite zählt', [r.reps, r.repsLeft, r.repsRight], [8, 10, 8]);
+    M.setReps(r, 'repsRight', 10, true);
+    M.setReps(r, 'repsLeft', 12, true);
+    eq('Je Seite: rechts bleibt, sobald selbst geändert', [r.reps, r.repsLeft, r.repsRight], [10, 12, 10]);
+    const two = M.strengthSet(5, 8);
+    M.setReps(two, 'reps', 9, true);
+    eq('Beidseitig bleibt alles wie bisher', two, { weightKg: 5, reps: 9 });
+
+    const done = (l, rr) => ({ ...M.strengthSet(5, 12, true), repsLeft: l, repsRight: rr, reps: Math.min(l, rr), ownRight: true, done: true });
+    const fin = (rows, id) => M.finishSession({ id, planId: 'plan-seite', dayId: 'A', dayName: 'Plan A', startedAt: '2027-01-08T18:00:00+01:00', exercises: [{ exerciseId: 'seitheben-kabel', name: 'Seitheben Kabel', target: tg, rows, note: '' }] }, '2027-01-08T18:30:00+01:00');
+    const f1 = fin([done(12, 12), done(12, 11)], 's-2027-01-08-1800');
+    eq('Je Seite: gespeicherter Satz', f1.exercises[0].sets[1], { weightKg: 5, reps: 11, repsLeft: 12, repsRight: 11 });
+    const hintOf = (s) => M.progressionHint(tg, pl, M.exerciseHistory([s], 'seitheben-kabel'), 1.25);
+    eq('Je Seite: kein Vorschlag, solange eine Seite fehlt', hintOf(f1), null);
+    eq('Je Seite: Vorschlag, wenn beide Seiten so weit sind', hintOf(fin([done(12, 12), done(13, 12)], 's-2027-01-08-1801'))?.toKg, 6.25);
+    ss.sessions[f1.id] = f1;
+    eq('Je Seite: Bestwert nach der schwächeren Seite', M.personalBests(ss, f1, M.sortedSessions(ss)).map((b) => [b.reps, b.before.reps]), [[12, 8]]);
+    const ex = M.buildExport(ss, { full: true });
+    yes('Je Seite: Export ist gültig', M.validateFile(ex).ok, M.validateFile(ex).errors.join(' | '));
+    eq('Je Seite: Export enthält beide Seiten', ex.sessions.find((s) => s.id === f1.id).exercises[0].sets[1].repsRight, 11);
+  }
+
   yes('localISO hat Zeitzone', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(M.localISO()));
   eq('Session-ID ohne Kollision', M.newSessionId({ sessions: { 's-2026-12-06-1800': {} } }, new Date(2026, 11, 6, 18, 0)), 's-2026-12-06-1800-2');
 } catch (e) {
