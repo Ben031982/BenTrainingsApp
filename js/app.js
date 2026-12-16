@@ -1024,8 +1024,7 @@ function drawBody(svg) {
   for (const { k, pts } of bands) {
     const u = MEASURE_UI[k];
     const lp = pts[pts.length - 1];
-    s += `<text x="0" y="${y + 20}" fill="${u.color}" font-size="14" font-weight="600">${u.label}</text>
-      <text x="${W}" y="${y + 20}" text-anchor="end" fill="#eef0f2" font-size="14" font-weight="600">${lp.t === last.t ? '' : `<tspan fill="#8a9097" font-size="12" font-weight="400">${fmtShort(lp.d)} </tspan>`}${kg(lp.v)} ${u.unit}</text>`;
+    s += `<text x="0" y="${y + 20}" fill="${u.color}" font-size="14" font-weight="600">${u.label}</text>`;
     y += BAND_TITLE;
     let lo = Math.min(...pts.map((p) => p.v));
     let hi = Math.max(...pts.map((p) => p.v));
@@ -1242,9 +1241,20 @@ function renderBody() {
   if (!list.length) return `${h}<div class="card empty"><b>Noch keine Messungen</b><p class="m">Einmal pro Woche reicht, am besten immer am gleichen Tag und morgens. Einzelne Werte dürfen fehlen.</p></div>`;
   const bands = M.MEASURE_KEYS.map((k) => ({ k, pts: M.measureSeries(S, k).map((p) => ({ t: M.ms(`${p.date}T12:00:00Z`), d: p.date, v: p.value, avg: p.avg })) })).filter((b) => b.pts.length);
   const fat = bands.find((b) => b.k === 'bodyFatPct')?.pts || [];
+  // the latest measurement; a value it lacks shows the last one known, with its date
+  const now = list[0];
+  h += `<button class="card tap latest" data-act="medit" data-id="${esc(now.id)}"><span class="ah"><b>Aktuelle Messung</b><span class="m">${fmtDay(now.date)} ›</span></span>
+    <span class="vals">${M.MEASURE_KEYS.map((k) => {
+      const m = list.find((x) => x[k] != null);
+      return `<span><b>${m ? `${kg(m[k])} ${MEASURE_UI[k].unit}` : '–'}</b><span class="m small">${MEASURE_UI[k].label}${m && m !== now ? `<br>vom ${fmtShort(m.date)}` : ''}</span></span>`;
+    }).join('')}</span>${now.note ? `<span class="m small">${esc(now.note)}</span>` : ''}</button>`;
   h += `<section class="card"><svg class="bodychart" style="height:${bodyHeight(bands.map((b) => b.k))}px" data-body="${esc(JSON.stringify(bands))}" role="img" aria-label="Verlauf: ${esc(bands.map((b) => MEASURE_UI[b.k].label).join(', '))}"></svg>
     ${fat.length > 1 ? `<span class="m small">Körperfett: Punkte sind Messungen, die Linie ist der Schnitt der letzten 4 Wochen (zuletzt ${kg(fat[fat.length - 1].avg)} %).</span>` : ''}</section>`;
-  return `${h}<div class="card list">${list.map((m) => `<button class="li tap" data-act="medit" data-id="${esc(m.id)}"><span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>`;
+  // the chart shows the history; single values are only needed to correct one
+  const older = list.slice(1);
+  if (!older.length) return h;
+  return `${h}<button class="linklike small m center" data-act="toggle" data-k="measOld" aria-expanded="${!!S.open.measOld}">${S.open.measOld ? 'Ältere Messungen ausblenden' : 'Ältere Messung korrigieren'}</button>
+    ${S.open.measOld ? `<div class="card list">${older.map((m) => `<button class="li tap" data-act="medit" data-id="${esc(m.id)}"><span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>` : ''}`;
 }
 
 function renderMeasEdit() {
@@ -1587,7 +1597,7 @@ function openCheckin(p, d, short) {
 const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/log.js'];
 
 const ACT = {
-  go({ v }) { if (v === 'diary') { S.day = null; S.food = emptyFood(S.food.text); } S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
+  go({ v }) { if (v === 'diary') { S.day = null; S.open.measOld = false; S.food = emptyFood(S.food.text); } S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
   toggle({ k }) { S.open[k] = !S.open[k]; render(); },
   plandetail({ p, d }) { S.detail = { p, d }; S.view = 'plandetail'; render(); window.scrollTo(0, 0); },
   areatoggle({ a }) {
