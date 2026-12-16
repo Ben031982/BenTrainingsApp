@@ -87,6 +87,10 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Ab 7 Tagen nach der letzten Messung steht in „Diese Woche“ die Zeile „Letzte Messung: vor 8 Tagen · Eintragen“. Wer nie gemessen hat, wird nicht gefragt.
 - Danach geplant: Bilanz je Planpaket (Anfang Januar), Kurve links/rechts (nach einigen Wochen mit dem Januar-Paket).
 
+**Neu in Version 2.7 (als 2.2 geplant, umgesetzt 16.12.2026):**
+- Die eigene Notiz vom letzten Mal steht mit Datum über den Sätzen der Übung, auch wenn die Übung mit Grund ausgelassen wurde. Beim nächsten Mal ohne Notiz verschwindet sie; was dauerhaft gilt, gehört in die Geräte-Einstellung.
+- Der Plan-Import zeigt vor dem Übernehmen jede Änderung als „100 → 105 kg“. Ein neues Paket wird mit dem aktiven desselben Bereichs verglichen, weil es dieses meist ablöst. „Zuletzt trainiert mit …“ steht dabei, wenn Ben im Training schon ein anderes Gewicht genommen hat.
+
 ## Pausenalarm bei gesperrtem Bildschirm – Optionen
 
 Das Grundproblem: iOS hält Web-Apps an, sobald der Bildschirm gesperrt ist oder du die App wechselst. Eine Web-App kann auch keine Mitteilung „in 90 Sekunden“ auf dem Gerät planen. Das geht nur über Web Push, also mit einem Server. Vibrieren können Web-Apps auf dem iPhone gar nicht. Damit der Timer trotzdem stimmt, rechnet die App immer mit der Uhrzeit des Satzendes. Wenn du zurückkommst, zeigt sie die richtige Restzeit oder „Pause seit 0:40 überzogen“.

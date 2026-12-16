@@ -636,6 +636,88 @@ export function applyImport(state, data, { archiveOthers = false } = {}) {
 
 // ---------- plan targets ----------
 
+// ---------- what an import changes ----------
+
+const CARDIO_FIELDS = CARDIO_KEYS.join(' ');
+const KNOWN = Object.fromEntries(Object.entries({
+  exercise: 'id name kind load perSide stepKg aliases setup note image',
+  plan: 'id name createdAt startDate endDate status progression defaultRestSec area perWeek note days',
+  day: 'id name exercises',
+  entry: `exerciseId sets repsMin repsMax weightKg restSec note warmup alternatives changedAt ${CARDIO_FIELDS}`,
+  alt: `exerciseId sets repsMin repsMax weightKg note ${CARDIO_FIELDS}`,
+}).map(([k, v]) => [k, new Set(v.split(' '))]));
+/** Fields of exercises and plans this app version does not know: they would be ignored without a word. */
+export function unknownFields(data) {
+  const out = new Set();
+  const check = (o, kind) => { for (const k of Object.keys(o || {})) if (!KNOWN[kind].has(k)) out.add(k); };
+  for (const e of data.exercises) check(e, 'exercise');
+  for (const p of data.plans) {
+    check(p, 'plan');
+    for (const d of p.days) {
+      check(d, 'day');
+      for (const x of d.exercises) { check(x, 'entry'); for (const a of x.alternatives || []) check(a, 'alt'); }
+    }
+  }
+  return [...out].sort();
+}
+const ENTRY_KEYS = ['weightKg', 'sets', 'repsMin', 'repsMax', ...CARDIO_KEYS, 'restSec', 'warmup'];
+const HEAD_KEYS = ['name', 'startDate', 'endDate', 'perWeek', 'defaultRestSec', 'progression', 'note'];
+const valueOf = (o, k) => (o?.[k] === '' || o?.[k] === false ? null : o?.[k] ?? null);
+const diffOf = (a, b, keys) => keys.map((k) => ({ k, from: valueOf(a, k), to: valueOf(b, k) })).filter((c) => c.from !== c.to);
+const altKey = (x) => JSON.stringify((x.alternatives || []).map((a) => [a.exerciseId, a.weightKg ?? null, a.minutes ?? null, a.sets ?? null, a.repsMin ?? null, a.repsMax ?? null, a.note || '']));
+/**
+ * What each incoming plan package changes, for the preview. A known package is compared with itself, a new one
+ * with the active packages of its area, which it usually takes over from. compared: false = nothing to compare with.
+ */
+export function planChanges(state, data) {
+  const { otherActive } = planImport(state, data);
+  const incoming = Object.fromEntries(data.exercises.map((e) => [e.id, e]));
+  const sess = sortedSessions(state);
+  const nameOf = (id) => incoming[id]?.name || state.exercises[id]?.name || id;
+  return data.plans.map((raw) => {
+    const old = state.plans[raw.id];
+    const p = withArea(old, raw);
+    const bases = old ? [old] : otherActive.filter((q) => areaOf(q) === areaOf(p));
+    const before = bases.flatMap((b) => b.days.flatMap((day) => day.exercises.map((x) => ({ day, x }))));
+    const here = new Set(p.days.flatMap((d) => d.exercises.map((x) => x.exerciseId)));
+    return {
+      id: p.id,
+      compared: before.length > 0,
+      // a new package has its own name, start and note, shown anyway
+      head: old ? diffOf(old, p, HEAD_KEYS) : [...diffOf({}, p, ['endDate']), ...(bases[0] ? diffOf(bases[0], p, ['defaultRestSec', 'progression']) : [])],
+      days: p.days.map((d) => {
+        const items = d.exercises.map((x) => {
+          const id = x.exerciseId;
+          const hit = before.find((q) => q.day.id === d.id && q.x.exerciseId === id) || before.find((q) => q.x.exerciseId === id);
+          const done = exerciseHistory(sess, id)[0];
+          const kgs = (done?.entry.sets || []).filter((s) => !isCardio(s)).map((s) => s.weightKg);
+          const lastKg = kgs.length && x.weightKg != null ? Math.max(...kgs) : null;
+          const item = { exerciseId: id, name: nameOf(id), target: targetOf(x), isNew: !hit, fields: hit ? diffOf(hit.x, x, ENTRY_KEYS) : [] };
+          // weights Ben changed while training are not in the old plan
+          if (lastKg != null && lastKg !== x.weightKg && lastKg !== hit?.x.weightKg) item.last = { weightKg: lastKg, at: done.session.startedAt };
+          if ((hit?.x.note || '') !== (x.note || '')) item.note = x.note || '';
+          if (hit && hit.day.id !== d.id) item.movedFrom = hit.day.name;
+          if (hit && altKey(hit.x) !== altKey(x)) item.alternatives = (x.alternatives || []).map((a) => nameOf(a.exerciseId));
+          if (hit && incoming[id]?.perSide != null && !!incoming[id].perSide !== !!state.exercises[id]?.perSide) item.perSide = incoming[id].perSide;
+          return item;
+        });
+        const changed = items.filter((i) => i.isNew || i.fields.length || ['note', 'movedFrom', 'alternatives', 'perSide'].some((k) => k in i));
+        return { name: d.name, items: changed, same: items.length - changed.length };
+      }),
+      removed: [...new Set(before.map((q) => q.x.exerciseId))].filter((id) => !here.has(id)).map(nameOf),
+    };
+  });
+}
+
+/** Ben's note from the last time this exercise was on (also when it was skipped with a reason), else null. */
+export function lastNote(sessionsDesc, exerciseId) {
+  for (const s of sessionsDesc) {
+    const x = s.exercises.find((q) => q.exerciseId === exerciseId && (q.sets?.length || q.note?.trim()));
+    if (x) return x.note?.trim() ? { text: x.note.trim(), at: s.startedAt } : null;
+  }
+  return null;
+}
+
 const TARGET_KEYS = ['weightKg', 'repsMin', 'repsMax', ...CARDIO_KEYS];
 export const targetDiffers = (a, b) => TARGET_KEYS.some((k) => a[k] !== b[k]);
 

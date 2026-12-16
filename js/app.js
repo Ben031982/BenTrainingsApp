@@ -86,10 +86,10 @@ const cardioVal = (k, v) => (CARDIO_UI[k].dec ? kg(v ?? 0) : String(v ?? 0));
 const rowText = (r) => (M.isCardio(r) ? cardioText(r) : `${kg(r.weightKg)} kg × ${repsText(r)}`);
 const repsText = (r) => (!M.hasSides(r) ? r.reps : r.repsLeft === r.repsRight ? `${r.reps} je Seite` : `links ${r.repsLeft}, rechts ${r.repsRight}`);
 const unevenText = (r) => (M.hasSides(r) && r.repsLeft !== r.repsRight ? `zählt als ${r.reps}` : '');
-function targetText(t, exerciseId) {
+function targetText(t, exerciseId, ex = S.exercises[exerciseId]) {
   if (M.isCardio(t)) return cardioText(t);
   const reps = t.repsMin === t.repsMax ? t.repsMin : `${t.repsMin}–${t.repsMax}`;
-  return `${t.sets} × ${reps}${perSide(exerciseId) ? ' je Seite' : ''} · ${kg(t.weightKg)} kg${perHand(exerciseId) ? ' je Hand' : ''}`;
+  return `${t.sets} × ${reps}${ex?.perSide ? ' je Seite' : ''} · ${kg(t.weightKg)} kg${ex?.load === 'perHand' ? ' je Hand' : ''}`;
 }
 function setsText(sets) {
   if (!sets.length) return '–';
@@ -575,6 +575,7 @@ function renderTraining() {
   const x = curEx();
   const n = a.exercises.length;
   const last = M.exerciseHistory(M.sortedSessions(S), x.exerciseId)[0];
+  const mine = M.lastNote(M.sortedSessions(S), x.exerciseId);
   const done = x.rows.filter((r) => r.done && !r.warm).length;
   const anyDone = x.rows.some((r) => r.done);
   const complete = exDone(x);
@@ -591,6 +592,7 @@ function renderTraining() {
     <div class="small last">${last
       ? `<span class="m">Letztes Mal ${fmtDay(last.session.startedAt)}${last.session.source === 'gainsfire' ? ' (Gainsfire)' : ''}:</span> ${esc(setsText(last.entry.sets))}`
       : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>${picThumb(x.exerciseId, x.name)}</div></div>`;
+  if (mine) h += `<div class="cnote own small"><b>Deine Notiz vom ${fmtDay(mine.at)}:</b> ${esc(mine.text)}</div>`;
   h += coachNotes(x).map((q) => `<div class="cnote small"><b>${esc(q.label)}:</b> ${esc(q.text)}</div>`).join('');
   if (x.hint && !x.hintTaken && done === 0 && !x.skipped) {
     h += `<div class="hint"><span class="small"><b>Ziel erreicht:</b> letztes Mal alle Sätze mit ${x.hint.repsMax} Wdh.${perSide(x.exerciseId) ? ' je Seite' : ''}<br>Heute ${kg(x.hint.toKg)} kg?</span><button class="chip on" data-act="hint">Übernehmen</button></div>`;
@@ -1410,6 +1412,57 @@ function exportOpts() {
   return { from: M.addDays(M.localDate(), S.exportRange === '4w' ? -28 : -91) };
 }
 
+/** "100 → 105 kg", "2 → 3 Sätze" … for one exercise of an incoming plan. */
+function changeTexts(fields) {
+  const f = Object.fromEntries(fields.map((c) => [c.k, c]));
+  const arrow = (c, unit, show = (v) => v) => `${c.from == null ? '–' : show(c.from)} → ${c.to == null ? '–' : show(c.to)}${unit ? ` ${unit}` : ''}`;
+  const out = [];
+  if (f.weightKg) out.push(`<b class="acc">${arrow(f.weightKg, 'kg', kg)}</b>`);
+  if (f.sets) out.push(arrow(f.sets, 'Sätze'));
+  if (f.reps) out.push(arrow(f.reps, 'Wdh.'));
+  for (const k of M.CARDIO_KEYS) if (f[k]) out.push(`${CARDIO_UI[k].label} ${arrow(f[k], CARDIO_UI[k].unit, (v) => cardioVal(k, v))}`);
+  if (f.restSec) out.push(`Pause ${arrow(f.restSec, '', (v) => `${v} s`).replace(/–/g, 'Standard')}`);
+  if (f.warmup) out.push(f.warmup.to ? 'jetzt mit Aufwärmsätzen' : 'ohne Aufwärmsätze');
+  return out;
+}
+/** Both ends of the range belong together: shown as "8–12 → 6–10". */
+function withReps(item) {
+  const fields = item.fields.filter((c) => c.k !== 'repsMin' && c.k !== 'repsMax');
+  if (fields.length === item.fields.length) return fields;
+  const end = (k, side) => { const c = item.fields.find((q) => q.k === k); return c ? c[side] : item.target[k]; };
+  const range = (side) => { const [a, b] = [end('repsMin', side), end('repsMax', side)]; return a === b ? `${a}` : `${a}–${b}`; };
+  return [...fields, { k: 'reps', from: range('from'), to: range('to') }];
+}
+function renderPlanChanges(c) {
+  if (!c) return '';
+  const day = (v) => (v ? fmtDay(v) : 'offen');
+  // a new exercise is not in the app's catalog yet
+  const catalog = (id) => ({ ...S.exercises[id], ...S.importDraft.data.exercises.find((e) => e.id === id) });
+  const HEAD = {
+    name: (h) => `Name: ${esc(h.from)} → ${esc(h.to)}`,
+    startDate: (h) => `Beginn: ${day(h.from)} → ${day(h.to)}`,
+    endDate: (h) => (h.from ? `Letzter Tag: ${day(h.from)} → ${day(h.to)}` : `Letzter Tag: ${day(h.to)}`),
+    perWeek: (h) => `Wochenziel: ${h.from ?? M.DEFAULT_PER_WEEK} → ${h.to ?? M.DEFAULT_PER_WEEK}`,
+    defaultRestSec: (h) => `Pause zwischen den Sätzen: ${h.from} → ${h.to} s`,
+    progression: (h) => (h.to === 'double' ? 'Steigerungsvorschläge an' : 'Steigerungsvorschläge aus'),
+    note: (h) => (h.to ? 'Neuer Hinweis vom Coach, siehe oben' : 'Hinweis vom Coach entfällt'),
+  };
+  const row = (i) => {
+    const parts = i.isNew ? [esc(targetText(i.target, i.exerciseId, catalog(i.exerciseId)))] : changeTexts(withReps(i));
+    if (i.movedFrom) parts.push(`bisher in ${esc(i.movedFrom)}`);
+    if (i.perSide != null) parts.push(i.perSide ? 'links und rechts getrennt' : 'nicht mehr links und rechts getrennt');
+    if (i.alternatives) parts.push(i.alternatives.length ? `Ersatz: ${esc(i.alternatives.join(', '))}` : 'kein Ersatz mehr');
+    return `<div class="chg"><b>${esc(i.name)}</b>${i.isNew && c.compared ? ' <span class="tag">neu</span>' : ''}
+      ${parts.length ? `<span class="small">${parts.join(' · ')}</span>` : ''}
+      ${i.last ? `<span class="m small">zuletzt trainiert mit ${kg(i.last.weightKg)} kg (${fmtShort(i.last.at)})</span>` : ''}
+      ${i.note != null ? `<span class="small dnote">${i.note ? `<b>Coach:</b> ${esc(i.note)}` : 'Coach-Hinweis entfällt'}</span>` : ''}</div>`;
+  };
+  const days = c.days.map((d) => `<div class="chgday"><span class="lbl">${esc(d.name)}</span>${d.items.map(row).join('')}
+    ${d.same ? `<span class="m small">${d.items.length ? `${plural(d.same, 'weitere Übung', 'weitere Übungen')} unverändert` : 'Alles unverändert'}</span>` : ''}</div>`).join('');
+  return `${c.head.map((h) => `<div class="small">${HEAD[h.k](h)}</div>`).join('')}${days}
+    ${c.removed.length ? `<div class="small"><span class="m">Nicht mehr dabei:</span> ${esc(c.removed.join(', '))}</div>` : ''}`;
+}
+
 function renderImportPreview() {
   const d = S.importDraft;
   if (!d) return '';
@@ -1423,7 +1476,7 @@ function renderImportPreview() {
     const replaced = pv.plReplaced.includes(p);
     return `<div class="pv"><b>${esc(p.name)}</b>${replaced ? ' <span class="tag warn">ersetzt vorhandenen</span>' : ''}<br>
       <span class="small">${plural(p.days.length, 'Plan', 'Pläne')} (${esc(p.days.map((x) => x.name).join(', '))}) · ${nEx} Übungen · ab ${fmtShort(p.startDate)}</span>
-      ${p.note ? `<br><span class="m small">${esc(p.note)}</span>` : ''}</div>`;
+      ${p.note ? `<br><span class="m small">${esc(p.note)}</span>` : ''}</div>${renderPlanChanges(d.changes.find((c) => c.id === p.id))}`;
   }).join('');
   const lines = [];
   if (d.data.source === 'grafikkatalog') lines.push(`Übungsbilder: ${pv.images}${pv.exAdded.length ? ` · ${plural(pv.exAdded.length, 'Übung', 'Übungen')} neu im Katalog` : ''}. Deine Einstellungen und Notizen bleiben.`);
@@ -1437,6 +1490,7 @@ function renderImportPreview() {
   const canArchive = d.data.plans.length && pv.otherActive.length;
   return `<div class="card pvbox"><span class="lbl">Vorschau${d.name ? ` · ${esc(d.name)}` : ''}</span>${plans}
     ${lines.map((l) => `<div class="small">${esc(l)}</div>`).join('')}
+    ${d.unknown.length ? `<div class="small warntext">Diese App-Version kennt ${d.unknown.length === 1 ? 'das Feld' : 'die Felder'} ${d.unknown.map((k) => `„${esc(k)}“`).join(', ')} nicht und lässt ${d.unknown.length === 1 ? 'es' : 'sie'} unbeachtet.</div>` : ''}
     ${canArchive ? `<label class="chk"><input type="checkbox" data-change="archive" ${d.archive ? 'checked' : ''}><span>Bisherige Pläne ins Archiv (${esc(pv.otherActive.map((p) => p.name).join(', '))})</span></label>` : ''}
     <div class="row2"><button class="btn" data-act="cancelimport">Abbrechen</button><button class="btn p" data-act="doimport">Importieren</button></div></div>`;
 }
@@ -1482,7 +1536,8 @@ async function prepareImport(obj, name) {
     log('warn', 'Import abgelehnt', { name, errors: v.errors.slice(0, 5) });
   } else {
     const preview = M.planImport(S, v.data);
-    S.importDraft = { data: v.data, preview, name, archive: preview.otherActive.length > 0 && v.data.plans.length > 0 && v.data.source !== 'app' };
+    const own = v.data.source === 'app'; // a backup brings back what was there, no list of changes
+    S.importDraft = { data: v.data, preview, name, changes: own ? [] : M.planChanges(S, v.data), unknown: own ? [] : M.unknownFields(v.data), archive: preview.otherActive.length > 0 && v.data.plans.length > 0 && v.data.source !== 'app' };
   }
   render();
 }

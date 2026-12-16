@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 2.5.1, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 2.7, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -444,7 +444,7 @@ Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der Ap
 - **Grafikkatalog** (`"source": "grafikkatalog"`): setzt bei vorhandenen Übungen nur das Bild und füllt eine leere `note`. Name, Gewichtsart, Einstellung und eigene Notizen bleiben. Fehlende Übungen legt er komplett an.
 - **Bilder im Export:** Der Export für den Fitnesscoach enthält keine `image`-Felder, nur die Sicherung.
 - **Gesendet-Vermerk:** Die App merkt sich je Training, Tagebucheintrag und Messung, wann sie an den Coach gingen (`sharedAt`). Das Feld steht nur in der Sicherung, nicht im Export für den Fitnesscoach.
-- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete **desselben Bereichs** ins Archiv sollen; ein neues Gym-Paket lässt also z. B. „Ausdauer zuhause“ aktiv. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Die Vorschau zeigt, bei wie vielen Übungen sich die Zielwerte ändern. Diese Übungen bekommen `changedAt`.
+- **Planpakete** mit neuer `id` werden hinzugefügt und erscheinen sofort in der Übersicht. Die App fragt, ob die bisherigen Pakete **desselben Bereichs** ins Archiv sollen; ein neues Gym-Paket lässt also z. B. „Ausdauer zuhause“ aktiv. Gibt es die `id` schon, ersetzt die App das Paket (kein Duplikat). Vor dem Übernehmen zeigt die App je Trainingstag, was sich ändert (alt → neu), neue und entfallene Übungen, geänderte Coach-Notizen und das `endDate`. Ein neues Paket vergleicht sie mit dem aktiven Paket desselben Bereichs; weicht das zuletzt trainierte Gewicht ab, steht es dabei. Felder, die die App nicht kennt, nennt sie Ben und lässt sie unbeachtet. Übungen mit neuen Zielwerten in einem vorhandenen Paket bekommen `changedAt`.
 - **Trainings** mit einer `id`, die es schon gibt, werden übersprungen. So schadet doppeltes Importieren nicht.
 - **Tagebucheinträge und Messungen** (`foodLog`, `measurements`) mit einer `id`, die es schon gibt, **ersetzen** den vorhandenen Eintrag vollständig: Felder, die in der neuen Fassung fehlen, sind danach weg. Gib also immer den ganzen Eintrag aus. Die Vorschau zeigt, wie viele neu sind und wie viele ersetzt werden. Einträge löschen kann nur Ben in der App.
 - Eine Datei darf auch nur `foodLog` oder `measurements` enthalten.

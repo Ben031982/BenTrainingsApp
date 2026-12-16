@@ -631,6 +631,49 @@ try {
     eq('Messen: ohne Messung keine Erinnerung', M.measureDue({}, '2026-12-21'), 0);
   }
 
+  // import preview: what a plan changes; last note
+  {
+    const X = (exerciseId, weightKg, more = {}) => ({ exerciseId, sets: 2, repsMin: 8, repsMax: 12, weightKg, ...more });
+    const P = (id, days, more = {}) => ({ id, name: id, createdAt: '2026-12-01T10:00:00+01:00', startDate: '2026-12-06', progression: 'double', defaultRestSec: 90, days: Object.entries(days).map(([d, exercises]) => ({ id: d, name: `Plan ${d}`, exercises })), ...more });
+    const E = (id, more = {}) => ({ id, name: id.toUpperCase(), load: 'total', ...more });
+    const file = (plans, exercises) => ({ format: 'trainingsapp', version: 1, exportedAt: '2026-12-16T10:00:00+01:00', source: 'fitnesscoach', exercises, plans });
+    const load = (f) => { const v = M.validateFile(f); if (!v.ok) throw new Error(v.errors.join(' | ')); return v.data; };
+    const st = fresh();
+    M.applyImport(st, load(file([P('p1', { A: [X('presse', 100), X('zug', 45, { note: 'Ellbogen nah' })], B: [X('curls', 10), X('alt', 20)] })], ['presse', 'zug', 'curls', 'alt'].map((i) => E(i)))));
+    const same = M.planChanges(st, load(file([JSON.parse(JSON.stringify(st.plans.p1))], [E('presse')].concat(['zug', 'curls', 'alt'].map((i) => E(i))))))[0];
+    eq('Änderungen: gleiches Paket, nichts geändert', [same.head, same.days.map((d) => [d.items.length, d.same]), same.removed], [[], [[0, 2], [0, 2]], []]);
+
+    const v2 = P('p1', { A: [X('presse', 105, { sets: 3 }), X('zug', 45)], B: [X('curls', 10), X('alt', 20)] }, { endDate: '2026-12-31', note: 'Neu' });
+    const c2 = M.planChanges(st, load(file([v2], ['presse', 'zug', 'curls', 'alt'].map((i) => E(i)))))[0];
+    eq('Änderungen: Gewicht und Sätze, alt und neu', c2.days[0].items[0].fields, [{ k: 'weightKg', from: 100, to: 105 }, { k: 'sets', from: 2, to: 3 }]);
+    eq('Änderungen: entfallener Coach-Hinweis', [c2.days[0].items[1].name, c2.days[0].items[1].note, c2.days[0].items[1].fields], ['ZUG', '', []]);
+    eq('Änderungen: Enddatum und Hinweis des Pakets', c2.head, [{ k: 'endDate', from: null, to: '2026-12-31' }, { k: 'note', from: null, to: 'Neu' }]);
+
+    // a new package is compared with the active one of its area
+    st.sessions.s1 = { id: 's1', source: 'app', dayName: 'Plan A', startedAt: '2026-12-15T18:00:00+01:00', exercises: [{ exerciseId: 'presse', name: 'Presse', sets: [{ weightKg: 102.5, reps: 10 }, { weightKg: 107.5, reps: 8 }], note: ' Sitz 4 ' }, { exerciseId: 'zug', name: 'Zug', sets: [], skipped: true, note: '' }] };
+    st.sessions.s0 = { id: 's0', source: 'app', dayName: 'Plan A', startedAt: '2026-12-11T18:00:00+01:00', exercises: [{ exerciseId: 'presse', name: 'Presse', sets: [{ weightKg: 100, reps: 10 }], note: 'alt' }, { exerciseId: 'zug', name: 'Zug', sets: [{ weightKg: 45, reps: 9 }], note: 'Griff eng' }, { exerciseId: 'curls', name: 'Curls', sets: [], skipped: true, note: 'Gerät belegt' }] };
+    const jan = P('p2', { A: [X('presse', 105), X('curls', 10)], B: [X('seit', 5, { note: 'langsam' })] }, { startDate: '2027-01-04', endDate: '2027-01-31', tempo: 'x' });
+    jan.days[0].exercises[0].rpe = 8;
+    const dj = load(file([jan], [E('presse'), E('curls', { perSide: true }), E('seit', { perSide: true })]));
+    const c3 = M.planChanges(st, dj)[0];
+    eq('Neues Paket: verglichen mit dem aktiven', [c3.compared, c3.head], [true, [{ k: 'endDate', from: null, to: '2027-01-31' }]]);
+    eq('Neues Paket: zuletzt trainiertes Gewicht', c3.days[0].items[0].last, { weightKg: 107.5, at: '2026-12-15T18:00:00+01:00' });
+    eq('Neues Paket: Übung aus anderem Tag, jetzt je Seite', [c3.days[0].items[1].movedFrom, c3.days[0].items[1].perSide, c3.days[0].items[1].isNew], ['Plan B', true, false]);
+    eq('Neues Paket: neue Übung mit Coach-Hinweis', [c3.days[1].items[0].isNew, c3.days[1].items[0].note], [true, 'langsam']);
+    eq('Neues Paket: was wegfällt', c3.removed, ['ZUG', 'ALT']);
+    eq('Unbekannte Felder werden genannt', M.unknownFields(dj), ['rpe', 'tempo']);
+    eq('Keine unbekannten Felder in den Beispielen', [w12, example].map((f) => M.unknownFields(M.validateFile(f).data)), [[], []]);
+    eq('Erstes Paket: nichts zum Vergleichen', M.planChanges(fresh(), dj)[0].compared, false);
+    yes('Vorschau ändert keine Daten', !st.plans.p2 && st.plans.p1.days[0].exercises[0].weightKg === 100);
+
+    const desc = M.sortedSessions(st);
+    eq('Letzte Notiz: vom letzten Mal', M.lastNote(desc, 'presse'), { text: 'Sitz 4', at: '2026-12-15T18:00:00+01:00' });
+    eq('Letzte Notiz: ausgelassen ohne Notiz zählt nicht', M.lastNote(desc, 'zug')?.text, 'Griff eng');
+    eq('Letzte Notiz: ausgelassen mit Grund', M.lastNote(desc, 'curls')?.text, 'Gerät belegt');
+    st.sessions.s2 = { id: 's2', source: 'app', dayName: 'Plan A', startedAt: '2026-12-18T18:00:00+01:00', exercises: [{ exerciseId: 'presse', name: 'Presse', sets: [{ weightKg: 105, reps: 8 }], note: '' }] };
+    eq('Letzte Notiz: letztes Mal ohne Notiz', M.lastNote(M.sortedSessions(st), 'presse'), null);
+  }
+
   // one-sided exercises: left and right are kept, the weaker side counts
   {
     const file = (over = {}, set = {}) => ({ format: 'trainingsapp', version: 1, exportedAt: '2027-01-04T10:00:00+01:00', source: 'fitnesscoach',

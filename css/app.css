@@ -177,6 +177,8 @@ select.field { background: var(--card); }
 .hint .chip { flex: none; }
 .cnote { background: color-mix(in srgb, var(--acc) 12%, var(--card)); border-left: 3px solid var(--acc); border-radius: 0 12px 12px 0; padding: 8px 12px; }
 .cnote b, .dnote b { color: var(--acc); }
+.cnote.own { background: var(--card); border-left-color: #5a5f67; overflow-wrap: anywhere; }
+.cnote.own b { color: var(--mut); }
 .sets { display: grid; gap: 8px; }
 .set { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--card); width: 100%; min-height: 54px; }
 .set .n { color: var(--mut); font-weight: 600; }
@@ -246,6 +248,9 @@ input.field::-webkit-date-and-time-value { text-align: left; margin: 0; }
 /* data */
 .pvbox { display: grid; gap: 8px; border: 1px solid #343840; }
 .pv { padding: 4px 0; }
+.chgday { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.chg > span:not(.tag) { display: block; }
+.warntext { color: #ffb27d; }
 .errbox { border: 1px solid #5a2a2c; display: grid; gap: 8px; }
 .errbox ul { margin: 0; padding-left: 20px; font-size: 14px; display: grid; gap: 4px; }
 .errbox p { margin: 0; }
