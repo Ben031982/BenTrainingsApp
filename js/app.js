@@ -1162,8 +1162,9 @@ function renderFood() {
     <section class="card stackc">${mealChips(d.type, 'ftype')}
       <input id="ftext" class="field" data-bind="food" value="${esc(d.text)}" maxlength="300" placeholder="z. B. halbe Tüte Chips" aria-label="Was und ungefähr wie viel" autocomplete="off" enterkeyhint="done">
       ${often.length ? `<div class="often">${often.map((t) => `<button class="chip" data-act="foften" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
-      <div class="foodrow"><input class="field" type="time" data-change="ftime" value="${d.time}" aria-label="Uhrzeit"><button class="btn p" data-act="fsave">Speichern</button></div>
-      ${guessed ? `<span class="m small">${d.time} Uhr ist ein Vorschlag für ${M.MEAL_LABEL[d.type]}. Zum Ändern auf die Uhrzeit tippen.</span>` : ''}
+      <label class="lbl foodtime" for="ftime">Uhrzeit (antippen zum Ändern)</label>
+      <div class="foodrow"><input id="ftime" class="field" type="time" data-change="ftime" value="${d.time}"><button class="btn p" data-act="fsave">Speichern</button></div>
+      ${guessed ? `<span class="m small">${d.time} Uhr ist ein Vorschlag für ${M.MEAL_LABEL[d.type]}.</span>` : ''}
     </section>
     ${list.length ? `<div class="card list">${list.map((f) => `<button class="li tap foodli" data-act="fedit" data-id="${esc(f.id)}"><span class="m">${fmtTime(f.at)}</span><span class="grow">${esc(f.text)}<br><span class="m small">${M.MEAL_LABEL[f.type]}</span></span><span class="m">›</span></button>`).join('')}</div>`
       : '<p class="m small center">Noch nichts eingetragen.</p>'}`;

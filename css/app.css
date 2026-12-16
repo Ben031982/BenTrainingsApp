@@ -292,6 +292,7 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .meals { gap: 4px; }
 .meals .chip { min-height: 42px; padding: 0 7px; font-size: 13px; border-radius: 21px; flex: 1 1 auto; justify-content: center; }
 .often .chip { background: transparent; border: 1px solid #343840; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 32px; }
+.foodtime { margin-bottom: -6px; }
 .foodrow { display: grid; grid-template-columns: 124px 1fr; gap: 8px; }
 .foodli { justify-content: flex-start; }
 .foodli .grow { flex: 1; overflow-wrap: anywhere; }
