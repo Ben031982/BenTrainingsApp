@@ -410,11 +410,6 @@ export function exerciseGroups(state, ids) {
 /** Days before a package's endDate from which the app reminds to ask for the next one. */
 export const REMIND_DAYS = 3;
 
-/**
- * Packages that run out soon or have run out: the newest package of each area with an endDate
- * at most REMIND_DAYS away. A newer package in the same area ends the reminder.
- * [{ area, plan, daysLeft }] (daysLeft < 0: over).
- */
 /** Days after which the app reminds of a backup (when there is something new) and of measuring. */
 export const BACKUP_DAYS = 7;
 export const BACKUP_SESSIONS = 4;
@@ -437,6 +432,11 @@ export function measureDue(state, today = localDate()) {
   const days = last ? dayDiff(last.date, today) : 0;
   return days >= MEASURE_DAYS ? days : 0;
 }
+/**
+ * Packages that run out soon or have run out: the newest package of each area with an endDate
+ * at most REMIND_DAYS away. A newer package in the same area ends the reminder.
+ * [{ area, plan, daysLeft }] (daysLeft < 0: over).
+ */
 export function packageReminders(state, today = localDate()) {
   const out = [];
   for (const a of areas(state)) {
@@ -824,21 +824,37 @@ export function prefillSets(target, plan, hist, perSide = false) {
   return rows;
 }
 
-/** Double progression: all target sets reached repsMax last time → suggest +step. */
-/** Easy restart after a break (the coach's rule): more than 10 days without strength training, 85 % of the weight, 2 sets. */
+/**
+ * Easy restart after a break (the coach's rule): more than 10 days without strength training, then every
+ * training day once with 85 % of the weight and 2 sets.
+ */
 export const EASE = { days: 10, factor: 0.85, sets: 2 };
 /**
- * Offer for this plan day, or null. Not for a package that starts after the last training: its weights are
- * made for the time after the break, cutting them again would be too little.
+ * Offer for this plan day, or null: { days, lastAt, later }. later: the break is over, but this day comes for
+ * the first time since; only asked if Ben restarted easily. Not for a package that starts after the last
+ * training before the break: its weights are made for now, cutting them again would be too little.
  */
 export function easeOffer(state, plan, dayId, today = localDate()) {
-  const last = sortedSessions(state).find((s) => s.exercises.some((x) => strengthSets(x.sets)));
-  if (!last) return null;
-  const days = dayDiff(dateOf(last.startedAt), today);
-  if (days <= EASE.days || plan.startDate > dateOf(last.startedAt)) return null;
+  const list = sortedSessions(state).filter((s) => s.exercises.some((x) => strengthSets(x.sets)));
+  let next = today;
+  const i = list.findIndex((s) => { const gap = dayDiff(dateOf(s.startedAt), next); next = dateOf(s.startedAt); return gap > EASE.days; });
+  if (i < 0) return null;
+  const last = list[i];
+  const since = list.slice(0, i);
+  if (since.length && (!since.some((s) => s.reentry) || since.some((s) => s.planId === plan.id && s.dayId === dayId))) return null;
+  if (plan.startDate > dateOf(last.startedAt)) return null;
   const day = plan.days.find((d) => d.id === dayId);
   if (!day?.exercises.some((x) => !isCardio(x) && easeApplies(x, last.startedAt))) return null;
-  return { days, lastAt: last.startedAt };
+  return { days: dayDiff(dateOf(last.startedAt), since.length ? dateOf(since.at(-1).startedAt) : today), lastAt: last.startedAt, later: since.length > 0 };
+}
+/**
+ * Trainings the easy weights are taken from: the normal ones before the break, so nothing is cut twice.
+ * null: trained normally since the break, so no need to go lighter again.
+ */
+export function easeHistory(hist, lastAt) {
+  const after = (h) => ms(h.session.startedAt) > ms(lastAt);
+  if (hist.some((h) => after(h) && !h.session.reentry)) return null;
+  return hist.filter((h) => !h.session.reentry);
 }
 /** A target changed during the break is already meant for now. */
 export const easeApplies = (target, lastAt) => !(target.changedAt && ms(target.changedAt) > ms(lastAt));
@@ -860,6 +876,7 @@ export function backHint(target, plan, hist) {
   return { fromKg: top(last), toKg: top(before), reps: target.repsMin, repsMax: target.repsMax, back: true };
 }
 
+/** Double progression: all target sets reached repsMax last time → suggest +step. */
 export function progressionHint(target, plan, hist, step = DEFAULT_STEP) {
   if (plan.progression !== 'double' || isCardio(target)) return null;
   const since = sincePlanStart(plan, hist, target);
@@ -951,6 +968,76 @@ export function streak(sessions, goal, today = localDate()) {
   for (let w = addDays(cur, -7); (map.get(w)?.count || 0) >= goal; w = addDays(w, -7)) n++;
   const done = thisWeek >= goal;
   return { weeks: n + (done ? 1 : 0), thisWeek, done };
+}
+
+// ---------- summary of a plan package ----------
+
+/** Nearest of some dated points to a date, the earlier one if two are equally close. */
+const nearest = (list, date) => list.reduce((b, p) => (!b || Math.abs(dayDiff(p.date, date)) < Math.abs(dayDiff(b.date, date)) ? p : b), null);
+
+/**
+ * What a package brought, also as an interim result while it runs. Easy restarts count as trainings but not for
+ * the weights (the coach's rule). Body fat as the average of 4 weeks, single values jump too much.
+ * { done, from, to, trainings, easy, weeks: { reached, total, goal } | null, lifts, cardio, open, body }
+ */
+export function planSummary(state, plan, today = localDate()) {
+  const all = sortedSessions(state).reverse();
+  const own = all.filter((s) => s.planId === plan.id && s.exercises.some((x) => x.sets?.length));
+  const days = own.map((s) => dateOf(s.startedAt));
+  const lastDay = days.at(-1) || null;
+  const over = !!plan.endDate && plan.endDate < today;
+  const done = over || plan.status === 'archived';
+  const from = days[0] && days[0] < plan.startDate ? days[0] : plan.startDate;
+  const end = over ? (lastDay > plan.endDate ? lastDay : plan.endDate) : done ? lastDay || from : today;
+  const to = end < from ? from : end;
+
+  // only the main area has a weekly goal
+  const area = areaOf(plan);
+  let wk = null;
+  if (area === (streakArea(areas(state))?.name || 'Gym') || area === 'Gym') {
+    const goal = goalOf([plan]);
+    const map = trainedByWeek(areaSessions(state, all, area));
+    const cur = weekStart(today);
+    // a week belongs to the package that holds its Thursday, so most of its days
+    let w = weekStart(from);
+    if (addDays(w, 3) < from) w = addDays(w, 7);
+    let last = weekStart(to);
+    if (over && addDays(last, 3) > to) last = addDays(last, -7);
+    wk = { reached: 0, total: 0, goal };
+    for (; w <= last; w = addDays(w, 7)) {
+      const ok = (map.get(w)?.count || 0) >= goal;
+      if (w >= cur && !ok) continue; // the running week is not lost yet
+      wk.total++;
+      if (ok) wk.reached++;
+    }
+  }
+
+  const order = [...new Set([...plan.days.flatMap((d) => d.exercises.map((x) => x.exerciseId)), ...own.flatMap((s) => s.exercises.map((x) => x.exerciseId))])];
+  const name = (id) => state.exercises[id]?.name || own.flatMap((s) => s.exercises).find((x) => x.exerciseId === id)?.name || id;
+  const lifts = [];
+  const cardio = [];
+  const open = [];
+  for (const id of order) {
+    const entries = own.flatMap((s) => s.exercises.filter((x) => x.exerciseId === id && x.sets?.length).map((x) => ({ s, x })));
+    const runs = entries.map(({ x }) => x.sets.find(isCardio)).filter(Boolean);
+    const bests = entries.filter(({ s }) => !s.reentry).map(({ x }) => bestSet(x.sets)).filter(Boolean);
+    if (runs.length) cardio.push({ exerciseId: id, name: name(id), n: runs.length, from: runs[0], to: runs.at(-1) });
+    if (bests.length) {
+      const [a, b] = [bests[0], bests.at(-1)];
+      lifts.push({ exerciseId: id, name: name(id), n: bests.length, from: a, to: b, trend: bests.length < 2 ? null : beats(b, a) ? 'up' : beats(a, b) ? 'down' : 'same' });
+    }
+    if (!runs.length && !bests.length) open.push(name(id));
+  }
+
+  const body = MEASURE_KEYS.map((key) => {
+    const pts = measureSeries(state, key).filter((p) => p.date >= addDays(from, -7) && p.date <= addDays(to, done ? 7 : 0));
+    const a = nearest(pts, from);
+    const b = nearest(pts.filter((p) => a && p.date > a.date), to);
+    const v = (p) => (p ? { date: p.date, value: key === 'bodyFatPct' ? p.avg : p.value } : null);
+    return a ? { key, from: v(a), to: v(b) } : null;
+  }).filter(Boolean);
+
+  return { done, from, to, trainings: own.length, easy: own.filter((s) => s.reentry).length, weeks: wk, lifts, cardio, open, body };
 }
 
 // ---------- sessions ----------

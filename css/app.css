@@ -227,6 +227,9 @@ select.field { background: var(--card); }
 .donebig svg { width: 34px; height: 34px; }
 .stats3 .card { text-align: center; padding: 12px 6px; display: grid; }
 .stats3 b { font-size: 24px; }
+.v-summary .list { padding: 0; }
+.v-summary .li:last-child { border-bottom: 0; }
+.v-summary .li .right { flex: none; max-width: 66%; }
 .ta { width: 100%; min-height: 84px; background: transparent; border: 1px solid #343840; border-radius: 12px; padding: 10px 12px; color: var(--ink); font-size: 16px; line-height: 1.4; font-family: inherit; resize: vertical; }
 .ta.code { font: 16px/1.4 ui-monospace, Menlo, Consolas, monospace; min-height: 110px; }
 .ta:focus, .field:focus { outline: none; border-color: var(--acc); }

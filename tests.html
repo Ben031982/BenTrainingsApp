@@ -665,6 +665,69 @@ try {
     eq('reentry im Export', exp.sessions.filter((s) => s.reentry).map((s) => s.id), ['b']);
   }
 
+  // easy restart: every training day once, nothing cut twice
+  {
+    const X = (exerciseId, weightKg) => ({ exerciseId, sets: 3, repsMin: 8, repsMax: 12, weightKg });
+    const plan = { id: 'p', name: 'P', status: 'active', startDate: '2026-11-01', progression: 'double', days: [
+      { id: 'A', name: 'A', exercises: [X('presse', 100)] }, { id: 'B', name: 'B', exercises: [X('presse', 100), X('zug', 45)] }] };
+    const T = (id, dayId, day, kgs, more = {}) => ({ id, source: 'app', planId: 'p', dayId, dayName: dayId, startedAt: `${day}T18:00:00+01:00`, exercises: Object.entries(kgs).map(([exerciseId, w]) => ({ exerciseId, name: exerciseId, sets: [{ weightKg: w, reps: 10 }, { weightKg: w, reps: 10 }], note: '' })), ...more });
+    const st = fresh();
+    st.plans.p = plan;
+    st.sessions.b0 = T('b0', 'B', '2026-11-27', { presse: 100, zug: 50 });
+    st.sessions.a0 = T('a0', 'A', '2026-12-01', { presse: 100 });
+    eq('Pause: erstes Training', M.easeOffer(st, plan, 'A', '2026-12-14'), { days: 13, lastAt: '2026-12-01T18:00:00+01:00', later: false });
+    st.sessions.a1 = T('a1', 'A', '2026-12-14', { presse: 85 }, { reentry: true });
+    eq('Pause: Plan B auch einmal sanft', M.easeOffer(st, plan, 'B', '2026-12-17'), { days: 13, lastAt: '2026-12-01T18:00:00+01:00', later: true });
+    eq('Pause: Plan A kein zweites Mal', M.easeOffer(st, plan, 'A', '2026-12-17'), null);
+    eq('Pause: neues Paket danach, kein Angebot', M.easeOffer(st, { ...plan, startDate: '2026-12-10' }, 'B', '2026-12-17'), null);
+    eq('Pause: normal eingestiegen, keine Nachfrage', M.easeOffer({ ...st, sessions: { ...st.sessions, a1: T('a1', 'A', '2026-12-14', { presse: 100 }) } }, plan, 'B', '2026-12-17'), null);
+    const hist = (id) => M.exerciseHistory(M.sortedSessions(st), id);
+    const eased = (id) => { const h = M.easeHistory(hist(id), '2026-12-01T18:00:00+01:00'); return h && M.easeRows(M.prefillSets(X(id, 1), plan, h), 5).map((r) => r.weightKg); };
+    eq('Nicht doppelt gekürzt: Übung in beiden Plänen', eased('presse'), [85, 85]);
+    eq('Übung nur in Plan B', eased('zug'), [40, 40]);
+    st.sessions.a2 = T('a2', 'A', '2026-12-16', { presse: 100 });
+    eq('Seit der Pause schon normal trainiert: nicht nochmal leichter', eased('presse'), null);
+    st.sessions.b1 = T('b1', 'B', '2026-12-17', { zug: 40 }, { reentry: true });
+    eq('Danach für beide volles Gewicht', ['A', 'B'].map((d) => M.easeOffer(st, plan, d, '2026-12-21')), [null, null]);
+    eq('Neue Pause: wieder ein Angebot', M.easeOffer(st, plan, 'B', '2026-12-30')?.days, 13);
+  }
+
+  // summary of a package
+  {
+    const st = fresh();
+    const plan = { id: 'jan', name: 'Januar', status: 'active', startDate: '2027-01-04', endDate: '2027-01-31', perWeek: 2, area: 'Gym', days: [
+      { id: 'A', name: 'A', exercises: [{ exerciseId: 'bank', sets: 2, repsMin: 8, repsMax: 12, weightKg: 35 }, { exerciseId: 'zug', sets: 2, repsMin: 8, repsMax: 12, weightKg: 45 }, { exerciseId: 'rumpf', sets: 2, repsMin: 8, repsMax: 12, weightKg: 10 }, { exerciseId: 'band', minutes: 10, inclinePct: 6 }] }] };
+    st.plans.jan = plan;
+    st.exercises = Object.fromEntries(['Bank', 'Zug', 'Rumpf', 'Band'].map((n) => [n.toLowerCase(), { id: n.toLowerCase(), name: n }]));
+    const T = (date, ex, more = {}) => { const id = `s-${date}`; st.sessions[id] = { id, source: 'app', planId: 'jan', dayId: 'A', dayName: 'A', startedAt: `${date}T18:00:00+01:00`, exercises: Object.entries(ex).map(([exerciseId, sets]) => ({ exerciseId, name: exerciseId, sets, note: '' })), ...more }; };
+    const W = (weightKg, ...reps) => reps.map((r) => ({ weightKg, reps: r }));
+    eq('Bilanz: noch kein Training', M.planSummary(st, plan, '2027-01-04').trainings, 0);
+    T('2027-01-05', { bank: W(35, 9, 10), zug: W(45, 10), band: [{ minutes: 10, inclinePct: 6 }] });
+    T('2027-01-08', { bank: W(35, 11) });
+    T('2027-01-12', { bank: W(30, 12), zug: W(40, 12) }, { reentry: true });
+    T('2027-01-15', { bank: W(35, 12), band: [{ minutes: 10, inclinePct: 8 }] });
+    T('2027-01-19', { zug: W(45, 8) });
+    st.measurements = {};
+    const M1 = (date, v) => { st.measurements[`m-${date}`] = { id: `m-${date}`, date, ...v }; };
+    M1('2026-12-14', { bodyFatPct: 24 }); M1('2027-01-03', { waistCm: 100, weightKg: 90, bodyFatPct: 22 }); M1('2027-01-17', { waistCm: 99, bodyFatPct: 24 }); M1('2027-01-31', { waistCm: 98, bodyFatPct: 20 });
+    const mid = M.planSummary(st, plan, '2027-01-20');
+    eq('Zwischenstand: Trainings, sanfte zählen mit', [mid.done, mid.trainings, mid.easy, mid.to], [false, 5, 1, '2027-01-20']);
+    eq('Zwischenstand: laufende Woche ist nicht verloren', mid.weeks, { reached: 2, total: 2, goal: 2 });
+    const end = M.planSummary(st, plan, '2027-02-03');
+    eq('Bilanz: Zeitraum und Wochen', [end.done, end.from, end.to, end.weeks], [true, '2027-01-04', '2027-01-31', { reached: 2, total: 4, goal: 2 }]);
+    eq('Bilanz: bester Satz am Anfang und Ende', end.lifts.map((l) => [l.name, l.from, l.to, l.trend]), [['Bank', { weightKg: 35, reps: 10 }, { weightKg: 35, reps: 12 }, 'up'], ['Zug', { weightKg: 45, reps: 10 }, { weightKg: 45, reps: 8 }, 'down']]);
+    eq('Bilanz: Ausdauer', end.cardio.map((c) => [c.name, c.n, c.from.inclinePct, c.to.inclinePct]), [['Band', 2, 6, 8]]);
+    eq('Bilanz: ohne Wert', end.open, ['Rumpf']);
+    eq('Bilanz: Bauch am Anfang und Ende', end.body[0], { key: 'waistCm', from: { date: '2027-01-03', value: 100 }, to: { date: '2027-01-31', value: 98 } });
+    eq('Bilanz: nur eine Messung', end.body[1], { key: 'weightKg', from: { date: '2027-01-03', value: 90 }, to: null });
+    eq('Bilanz: Körperfett als 4-Wochen-Schnitt', [end.body[2].from.value, end.body[2].to.value], [23, 22]);
+    eq('Bilanz: archiviert ohne Ende, bis zum letzten Training', (({ done, to, weeks }) => [done, to, weeks])(M.planSummary(st, { ...plan, endDate: undefined, status: 'archived' }, '2027-03-01')), [true, '2027-01-19', { reached: 2, total: 3, goal: 2 }]);
+    const home = { ...plan, id: 'home', area: 'Zuhause' };
+    st.plans.home = home;
+    eq('Bilanz: kein Wochenziel außerhalb von Gym', M.planSummary(st, home, '2027-01-20').weeks, null);
+    eq('Bilanz: Beginn am Wochenende, erste Woche zählt nicht', M.planSummary(st, { ...plan, startDate: '2027-01-03' }, '2027-02-03').weeks.total, 4);
+  }
+
   // import preview: what a plan changes; last note
   {
     const X = (exerciseId, weightKg, more = {}) => ({ exerciseId, sets: 2, repsMin: 8, repsMax: 12, weightKg, ...more });
