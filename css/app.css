@@ -331,6 +331,14 @@ details summary { cursor: pointer; color: var(--acc); min-height: 32px; font-siz
 .mfield { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 10px; min-height: 48px; }
 .munit { display: grid; grid-template-columns: 1fr 24px; align-items: center; gap: 8px; }
 
+/* Heute: what is due, links */
+.due, .links { display: grid; padding-top: 8px; padding-bottom: 4px; }
+.duerow { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 0; text-align: left; border-bottom: 1px solid var(--line); }
+.duerow:last-child { border-bottom: 0; }
+.links { padding-top: 4px; }
+.seg3 { grid-template-columns: repeat(3, 1fr); }
+.cal .linklike { justify-self: start; }
+
 /* progress photos */
 .photo { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: #2a2e35; color: var(--mut); margin-bottom: 4px; }
 .photo.none { background: transparent; border: 1.5px dashed #343840; }

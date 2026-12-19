@@ -111,11 +111,17 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Bestwerte mit Band gelten nur für dasselbe Band.
 - Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
+**Neu in Version 3.3 (Aufräumen nach Bens Wunsch, umgesetzt 19.12.2026):**
+- Neuer erster Tab **„Heute“**, die App öffnet dort: „Als Nächstes“ mit dem geplanten Termin, „Diese Woche“ in einer Reihe (Tage fürs Wochenziel gefüllt, andere Trainings nur umrandet), „Fällig“ (Messen und Fotos, Sichern, Fotos sichern; nur wenn etwas ansteht), Paket-Erinnerungen, „An Coach senden“ und „Plan einfügen“.
+- **„Pläne“** zeigt nur noch Bereiche, Pakete und Trainingstage. Ben fand Woche, Messen und Sichern dort fehl am Platz.
+- Der Tab **„Verlauf“ ist im Tagebuch aufgegangen**: Schalter Training · Essen · Körper, Training vorne; die App merkt sich den zuletzt gewählten Schalter. Training zeigt 4 Wochen (auf Wunsch 8) und die Trainings nach Monat, ohne Tagesansicht.
+- Verlauf je Übung: im Training antippen oder über „Alle Übungen“ am Ende der Liste; zurück geht es dorthin, woher man kam.
+- Leiste: Heute · Pläne · Tagebuch · Daten · Mehr. Danach geplant: die Optik über alle Seiten.
+
 **Neu in Version 3.2 (Satzpause, Wunsch von Ben, umgesetzt 19.12.2026):**
 - Der nächste Satz steht groß in der Mitte der Pause. Gewicht und Wiederholungen lassen sich dort schon ändern; spätere Sätze derselben Übung ziehen beim Gewicht mit wie im Training.
 - Ring kleiner, +15 s und –15 s daneben. Der Alarm ist ein Glocken-Knopf neben „Weiter“; die Erklärung kommt einmal beim ersten Antippen.
 - Weggefallen: der Alarm-Kasten mit Erklärung und die Zeile „Bildschirm bleibt an“ (die Einstellung bleibt unter „Mehr“).
-- Als Nächstes geplant (3.3): Tab „Heute“ als Übersicht (nächstes Training, Woche, Fälliges), „Pläne“ nur mit den Plänen, Verlauf als Schalter „Training“ im Tagebuch. Leiste: Heute · Pläne · Tagebuch · Daten · Mehr. Danach die Optik über alle Seiten.
 
 **Neu in Version 3.1 (Fortschrittsfotos, nach Rückmeldung des Coachs, umgesetzt 16.12.2026):**
 - Tagebuch → Körper: Karte „Fotos“ mit den Ansichten Vorne und Seitlich. Die Bilder sind verdeckt, bis man sie antippt, und werden beim Verlassen der Seite oder der App wieder verdeckt.

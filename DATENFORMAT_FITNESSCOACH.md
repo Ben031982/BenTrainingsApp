@@ -1,6 +1,6 @@
 # Datenformat der Trainings-App, Version 1
 
-**Stand: App 3.1, 16.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
+**Stand: App 3.3, 19.12.2026.** Ersetzt jede ältere Fassung dieser Datei. „Version 1“ ist die Version des Datenformats (Abschnitt 9), nicht die der App.
 
 Diese Datei beschreibt, wie die Trainings-App Pläne, Trainings, Ernährungstagebuch und Körpermessungen als JSON speichert, importiert und exportiert. Sie ist für das Claude-Projekt **Fitnesscoach** geschrieben: Lade sie dort als Projektwissen hoch. Dann kann der Fitnesscoach
 
@@ -475,7 +475,7 @@ Die App zeigt Bauchumfang und Gewicht als Kurven, Körperfett als Punkte mit dem
 
 Diese Regeln helfen dem Fitnesscoach, Pläne so zu schreiben, dass sie in der App richtig ankommen.
 
-**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete, gruppiert nach Bereich (`area`, z. B. Gym und Zuhause) und darin in der Reihenfolge von `days`. Die Reihenfolge der Bereiche legt Ben fest. Ben wählt frei. Als „dran“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Ganz oben steht „Als Nächstes“: der dran-Tag des Bereichs „Gym“, nach erreichtem Wochenziel als „Wochenziel erreicht“. Andere Bereiche schlägt die App nie vor. Gib Trainingstagen deshalb klare, unterscheidbare Namen. Der `note` des Pakets steht in der Detailansicht jedes Tages als „Hinweis vom Coach“.
+**Planübersicht und Vorschlag.** Die App zeigt alle Trainingstage aller aktiven Planpakete, gruppiert nach Bereich (`area`, z. B. Gym und Zuhause) und darin in der Reihenfolge von `days`. Die Reihenfolge der Bereiche legt Ben fest. Ben wählt frei. Als „dran“ markiert ist je Paket der Tag, der nach dem zuletzt trainierten Tag dieses Pakets kommt. Auf der Startseite „Heute“ steht oben „Als Nächstes“: der dran-Tag des Bereichs „Gym“, nach erreichtem Wochenziel als „Wochenziel erreicht“. Die Seite „Pläne“ zeigt nur die Pakete und Trainingstage, die Trainings selbst stehen im Tagebuch unter „Training“. Andere Bereiche schlägt die App nie vor. Gib Trainingstagen deshalb klare, unterscheidbare Namen. Der `note` des Pakets steht in der Detailansicht jedes Tages als „Hinweis vom Coach“.
 
 **Vorbelegung der Sätze.** Gewicht und Wiederholungen sind vorausgefüllt, Ben muss sie meist nur abhaken:
 - Gibt es seit `startDate` des Planpakets, zu dem der gewählte Tag gehört, schon ein Training dieser Übung, nimmt die App die Werte vom letzten Mal, Satz für Satz.

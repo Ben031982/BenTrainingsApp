@@ -8,8 +8,8 @@ import { log, initLog, getLog, clearLog, logText, isStandalone, APP_VERSION } fr
 const S = {
   exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {},
   active: null,          // training in progress
-  view: 'plans', sub: null,
-  histTab: 'sess', open: {}, exportRange: 'new', cardioMetric: 'minutes',
+  view: 'today', sub: null,
+  open: {}, exportRange: 'new', cardioMetric: 'minutes',
   detail: null,          // plan day shown in the detail view: { p, d }
   areaSort: false,       // plans page: ordering the areas
   pasteText: '', importDraft: null, showLog: false, persisted: null,
@@ -18,7 +18,7 @@ const S = {
   planEdit: null,        // { planId, dayId, day (draft copy), open }
   next: {},              // picking the next training date: { sheet, edit, other, skip }
   sessEdit: null,        // past training being edited: { id, draft (copy), orig (JSON), open }
-  diaryTab: 'food', day: null, // diary: food or body; the day shown (null = today)
+  diaryTab: 'training', day: null, // diary: training, food or body (the last choice is kept); the day shown (null = today)
   food: { type: null, time: null, text: '' }, // quick entry; type and time stay null until picked by hand
   foodEdit: null,        // diary entry being edited: { id, draft: { type, text, date, time }, orig (JSON) }
   measEdit: null,        // measurement being added or edited: { id (null = new), draft (texts as typed), orig (JSON) }
@@ -34,6 +34,7 @@ const $app = document.getElementById('app');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kg = (n) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: 2 });
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const MONL = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const MON = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];
 function dparts(s) {
   const [y, m, d] = String(s).slice(0, 10).split('-').map(Number);
@@ -122,6 +123,7 @@ function setsText(sets) {
 const slug = (s) => String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const I = {
+  today: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9.5L10 3.5l7 6V17h-4.5v-4.5h-5V17H3z"/></svg>',
   plans: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 8h6M7 12h6"/></svg>',
   history: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16l5-6 4 3 5-8"/></svg>',
   diary: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3h10a2 2 0 012 2v12H6a2 2 0 01-2-2z"/><path d="M4 14h12M8 7h4"/></svg>',
@@ -263,13 +265,6 @@ const checkinText = (s) => [s.soreness != null ? `Muskelkater ${s.soreness}` : '
 
 // ---------- views: plans ----------
 
-function backupReminder() {
-  const due = M.backupDue(S, S.meta.lastBackupAt);
-  if (!due) return '';
-  const last = S.meta.lastBackupAt;
-  return `<p class="m small reminder">${last ? `Letzte Sicherung ${relDay(daysAgo(M.dateOf(last)))}, seitdem neu` : 'Noch nie gesichert'}:<br>${contentText(due).replace(/(\d) /g, '$1&nbsp;')}<br><button class="linklike acc" data-act="backup">Jetzt sichern</button></p>`;
-}
-
 const WDL = ['M', 'D', 'M', 'D', 'F', 'S', 'S'];
 /** Short version for low-energy days: only the first exercises of the day (the coach's suggestion: 4). */
 const SHORT_N = 4;
@@ -285,32 +280,62 @@ function weekCells(start, days, other = []) {
   }).join('');
 }
 
-/** Week card: one row per area; the streak counts only the Gym area. */
-function renderWeekCard(list, sess) {
+/** Week card on "Heute": one row. Days that count for the goal are filled, other trainings only outlined. */
+function renderWeekCard(list, sess, extra = '') {
   const sa = M.streakArea(list);
   const main = M.goalSessions(S, sess, sa.name);
   const st = M.streak(main, sa.goal);
-  const multi = list.length > 1;
-  const streakText = st.weeks
-    ? `<span class="streak">${I.flameSm}${multi ? `${esc(sa.name)} · ` : ''}${plural(st.weeks, 'Woche', 'Wochen')} in Folge</span>`
-    : multi ? '' : `<span class="m small">Ziel: ${plural(sa.goal, 'Training', 'Trainings')} pro Woche</span>`;
-  const rows = list.map((a) => {
-    const wk = M.weeks(a === sa ? main : M.areaSessions(S, sess, a.name), 1)[0];
-    // only the main area has a goal, everything else is optional
-    const ok = a === sa && wk.count >= a.goal;
-    const text = a === sa ? `${Math.min(wk.count, 99)} von ${a.goal}${ok ? ' ✓' : ''}` : wk.count ? `${wk.count}×` : M.isTravel(a.name) ? 'zählt mit' : 'optional';
-    return `<div class="warea">${multi ? `<span class="m small">${esc(a.name)}</span>` : ''}
-      <div class="wrow">${weekCells(wk.start, wk.days)}<span class="wcount ${ok ? 'ok' : ''}">${text}</span></div></div>`;
-  }).join('');
-  // on days without energy: the short version counts just the same
-  const hint = st.done ? '' : `<span class="m small">Auch Kurz · ${SHORT_N} zählt fürs Wochenziel${list.some((a) => M.isTravel(a.name)) ? ', unterwegs nur das ganze Training' : ''}.</span>`;
+  const wk = M.weeks(main, 1)[0];
+  const all = M.weeks(sess, 1)[0];
+  const ok = wk.count >= sa.goal;
+  const streakText = st.weeks ? `<span class="streak">${I.flameSm}${plural(st.weeks, 'Woche', 'Wochen')} in Folge</span>` : `<span class="m small">Ziel: ${plural(sa.goal, 'Training', 'Trainings')} pro Woche</span>`;
+  const others = all.days.some((d) => !wk.days.includes(d)) ? list.filter((a) => a !== sa).map((a) => a.name) : [];
+  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>
+    <div class="wrow">${weekCells(wk.start, wk.days, all.days)}<span class="wcount ${ok ? 'ok' : ''}">${Math.min(wk.count, 99)} von ${sa.goal}${ok ? ' ✓' : ''}</span></div>
+    ${others.length ? `<span class="m small legend"><span class="wd alt">&nbsp;</span> ${esc(others.join(', '))}, zählt nicht fürs Ziel</span>` : ''}${extra}</section>`;
+}
+
+/** Day and time of the next training, or the button to set one. */
+function nextRow() {
   const n = M.plannedNext(S);
-  const next = `<button class="nextrow" data-act="nextopen">${n ? `<span><span class="m">Nächstes Training:</span> <b>${esc(nextText(n))}</b></span><span class="m">›</span>` : '<span class="linklike small">Nächstes Training festlegen</span>'}</button>`;
+  return `<button class="nextrow" data-act="nextopen">${n ? `<span><span class="m">Geplant:</span> <b>${esc(nextText(n))}</b></span><span class="m small">ändern ›</span>` : '<span class="linklike small">Nächstes Training festlegen</span>'}</button>`;
+}
+
+/** What is due: measuring and photos, the backup, unsaved photos. Nothing due, no card. */
+function renderDue() {
+  const rows = [];
+  const row = (act, title, sub) => `<button class="duerow" data-act="${act}"><span><b>${title}</b>${sub ? `<br><span class="m small">${sub}</span>` : ''}</span><span class="acc">›</span></button>`;
   const ago = M.measureDue(S);
-  const photos = M.photosDue(S);
-  const measure = photos ? `<button class="nextrow" data-act="photosnow"><span><span class="m">Heute dran:</span> <b>${ago ? 'Messen und Fotos' : 'Fotos'}</b></span><span class="small acc strong">Öffnen ›</span></button>`
-    : ago ? `<button class="nextrow" data-act="measurenow"><span><span class="m">Letzte Messung:</span> <b>${relDay(ago)}</b></span><span class="small acc strong">Eintragen ›</span></button>` : '';
-  return `<section class="card week"><div class="ah"><b>Diese Woche</b>${streakText}</div>${rows}${hint}${next}${measure}</section>`;
+  if (M.photosDue(S)) rows.push(row('photosnow', ago ? 'Messen und Fotos' : 'Fotos', ago ? `letzte Messung ${relDay(ago)}` : 'alle 4 Wochen'));
+  else if (ago) rows.push(row('measurenow', 'Messen', `letzte Messung ${relDay(ago)}`));
+  const due = M.backupDue(S, S.meta.lastBackupAt);
+  if (due) {
+    const last = S.meta.lastBackupAt;
+    rows.push(row('backup', 'Sichern', `${last ? `seit ${fmtShort(M.dateOf(last))} neu` : 'noch nie gesichert'}: ${contentText(due)}`));
+  }
+  const pics = M.photosUnsaved(S, S.meta.lastPhotoBackupAt);
+  if (pics) rows.push(row('photobackup', 'Fotos sichern', `${plural(pics, 'Foto', 'Fotos')} noch nicht gesichert`));
+  return rows.length ? `<section class="card due"><span class="m small">Fällig</span>${rows.join('')}</section>` : '';
+}
+
+function renderToday() {
+  const sess = M.sortedSessions(S);
+  const list = M.areas(S);
+  let h = `<header class="ah"><h1>Heute</h1><span class="m">${esc(fmtDayLong(M.localDate()))}</span></header>`;
+  if (S.active) h += `<div class="card banner"><div><b>Training läuft</b><br><span class="m small">${esc(S.active.dayName)} · seit ${fmtTime(S.active.startedAt)} Uhr</span></div><button class="btn p" data-act="resume">Fortsetzen</button></div>`;
+  if (!list.length) {
+    h += `<div class="card empty"><b>Noch kein Plan</b><p class="m">Lass dir vom Fitnesscoach einen Plan im App-Format geben und füge ihn unter „Daten“ ein.</p><button class="btn p" data-act="go" data-v="data">Plan einfügen</button></div>`;
+    return h + renderDue();
+  }
+  const next = S.active ? '' : renderNextUp(sess);
+  h += next;
+  h += renderReminders();
+  h += renderWeekCard(list, sess, next || S.active ? '' : nextRow());
+  h += renderDue();
+  const n = nNews();
+  h += `<section class="card links">${n ? `<button class="duerow" data-act="sendcoach"><span><b>An Coach senden</b> <span class="m">· ${n} neu</span></span><span class="m">›</span></button>` : ''}
+    <button class="duerow" data-act="go" data-v="data"><span><b>Plan einfügen</b></span><span class="m">›</span></button></section>`;
+  return h;
 }
 
 // ---------- next training date ----------
@@ -392,6 +417,7 @@ function renderNextUp(sess) {
     <button class="nexthead" data-act="plandetail" data-p="${esc(p.id)}" data-d="${esc(d.id)}"><span><b class="pn">${esc(d.name)}</b><br>
       <span class="m small">${esc(dayInfo(d))} · ${lastText(M.lastDaySession(p, d, sess))}</span></span><span class="m">›</span></button>
     ${startButtons(p, d, !nx.done)}
+    ${nextRow()}
   </section>`;
 }
 
@@ -428,22 +454,17 @@ function renderPlans() {
   const sess = M.sortedSessions(S);
   const list = M.areas(S);
   const archived = Object.values(S.plans).filter((p) => p.status === 'archived').length;
-  let h = `<header class="ah"><h1>Pläne</h1><span class="m">${esc(fmtDayLong(M.localDate()))}</span></header>`;
+  let h = '<header class="ah"><h1>Pläne</h1></header>';
   if (S.active) {
     h += `<div class="card banner"><div><b>Training läuft</b><br><span class="m small">${esc(S.active.dayName)} · seit ${fmtTime(S.active.startedAt)} Uhr</span></div><button class="btn p" data-act="resume">Fortsetzen</button></div>`;
   }
   if (!list.length) {
     h += `<div class="card empty"><b>Noch kein Plan</b><p class="m">Lass dir vom Fitnesscoach einen Plan im App-Format geben und füge ihn unter „Daten“ ein.</p><button class="btn p" data-act="go" data-v="data">Plan einfügen</button></div>`;
   } else {
-    if (!S.active && !S.areaSort) h += renderNextUp(sess);
-    h += renderReminders();
-    h += renderWeekCard(list, sess);
-    h += backupReminder();
     h += list.map((a, i) => renderArea(a, i, list.length, sess)).join('');
     if (list.length > 1) h += `<button class="linklike small sortlink" data-act="areasort">${S.areaSort ? 'Fertig' : 'Bereiche ordnen'}</button>`;
   }
   if (archived) h += `<button class="card linkrow" data-act="go" data-v="more"><span><b>Archiv</b> <span class="m">· ${plural(archived, 'älteres Paket', 'ältere Pakete')}</span></span><span class="m">›</span></button>`;
-  if (!list.length) h += backupReminder();
   return h;
 }
 
@@ -1052,18 +1073,20 @@ function renderFinish() {
   h += `<label class="lbl" for="snote">Notiz zum Training</label>
     <textarea id="snote" class="ta" data-bind="snote" placeholder="z. B. Schulter gezwickt, wenig geschlafen">${esc(s.note || '')}</textarea>
     ${sendButton(s)}
-    <button class="btn g" data-act="go" data-v="plans">Fertig</button>`;
+    <button class="btn g" data-act="go" data-v="today">Fertig</button>`;
   return h;
 }
 
 // ---------- views: history ----------
 
-function renderHistory() {
+/** Back from an exercise: to the training it was opened from, otherwise to the list of all exercises. */
+const exBack = () => `<button class="linklike acc back" data-act="exback">‹ ${S.exBack?.view === 'session' && S.sessions[S.exBack.sub] ? 'Training' : 'Alle Übungen'}</button>`;
+
+/** All exercises with a history, grouped like the plans (reached from the training history). */
+function renderExercises() {
   const sess = M.sortedSessions(S);
-  let h = `<header class="ah"><h1>Verlauf</h1></header>
-    <div class="seg"><button class="${S.histTab === 'sess' ? 'on' : ''}" data-act="histtab" data-t="sess">Trainings</button><button class="${S.histTab === 'ex' ? 'on' : ''}" data-act="histtab" data-t="ex">Übungen</button></div>`;
-  if (!sess.length) return h + '<div class="card empty"><b>Noch keine Trainings</b><p class="m">Nach dem ersten Training siehst du hier deinen Verlauf. Alte Gainsfire-Trainings kannst du unter „Daten“ importieren.</p></div>';
-  if (S.histTab === 'ex') {
+  let h = '<button class="linklike acc back" data-act="go" data-v="diary">‹ Tagebuch</button><h1 class="h1s">Alle Übungen</h1>';
+  {
     // grouped by plan day (order as in the plan), then substitutes, then exercises in no plan (newest first)
     const hist = new Map(Object.keys(S.exercises).map((id) => [id, M.exerciseHistory(sess, id)]).filter(([, hh]) => hh.length));
     const ids = [...hist.keys()].sort((a, b) => M.ms(hist.get(b)[0].session.startedAt) - M.ms(hist.get(a)[0].session.startedAt));
@@ -1074,30 +1097,48 @@ function renderHistory() {
         return `<div class="li hrow">${picThumb(id, exName(id), 'xs')}<button class="tap hrowmain" data-act="exdetail" data-id="${esc(id)}">
           <span><b>${esc(exName(id))}</b>${replaces ? `<br><span class="m small">für ${esc(exName(replaces))}</span>` : ''}<br><span class="m small">zuletzt ${fmtDay(hh[0].session.startedAt)} · ${esc(setsText(hh[0].entry.sets))}</span></span><span class="m">›</span></button></div>`;
       }).join('')}</div></section>`).join('');
-  } else {
+  }
+  return h;
+}
+
+/** Tagebuch → Training: the last weeks, then every training by month. */
+function renderTrainingLog() {
+  const sess = M.sortedSessions(S);
+  if (!sess.length) return '<div class="card empty"><b>Noch keine Trainings</b><p class="m">Nach dem ersten Training siehst du hier deine Trainings. Alte Gainsfire-Trainings kannst du unter „Daten“ importieren.</p></div>';
+  let h = '';
+  {
     // the count and the goal are those of the streak area (Gym); other trainings show as outlined days
     const list = M.areas(S);
     const sa = M.streakArea(list);
     const goal = sa?.goal ?? M.DEFAULT_PER_WEEK;
     const main = sa ? M.goalSessions(S, sess, sa.name) : sess;
     const multi = list.length > 1;
-    const allWeeks = M.weeks(sess, 8);
-    h += `<section class="card cal"><div class="ah"><b>Letzte 8 Wochen</b><span class="m small">${multi ? `${esc(sa.name)}: ` : ''}Ziel ${goal} pro Woche</span></div>
+    const nW = S.open.cal8 ? 8 : 4;
+    const allWeeks = M.weeks(sess, nW);
+    h += `<section class="card cal"><div class="ah"><b>Letzte ${nW} Wochen</b><span class="m small">${multi ? `${esc(sa.name)}: ` : ''}Ziel ${goal} pro Woche</span></div>
       <div class="wrow whead"><span></span>${WDL.map((l) => `<span>${l}</span>`).join('')}<span></span></div>
-      ${M.weeks(main, 8).map((w, i) => `<div class="wrow"><span class="wlbl m small">${fmtShort(w.start)}</span>${weekCells(w.start, w.days, allWeeks[i].days)}<span class="wcount ${w.count >= goal ? 'ok' : ''}">${w.count}${w.count >= goal ? ' ✓' : ''}</span></div>`).join('')}
+      ${M.weeks(main, nW).map((w, i) => `<div class="wrow"><span class="wlbl m small">${fmtShort(w.start)}</span>${weekCells(w.start, w.days, allWeeks[i].days)}<span class="wcount ${w.count >= goal ? 'ok' : ''}">${w.count}${w.count >= goal ? ' ✓' : ''}</span></div>`).join('')}
       ${multi ? `<span class="m small legend"><span class="wd on">&nbsp;</span> ${esc(sa.name)} <span class="wd alt">&nbsp;</span> ${esc(list.filter((a) => a !== sa).map((a) => a.name).join(', '))}</span>` : ''}
+      <button class="linklike small acc" data-act="cal8">${S.open.cal8 ? '4 Wochen anzeigen' : '8 Wochen anzeigen'}</button>
     </section>`;
-    h += `<div class="card list">${sess.map((s) => {
-      return `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
-        <span class="m small">${esc(sessionLine(s))}</span></span><span class="m">›</span></button>`;
-    }).join('')}</div>`;
+    // one card per month, newest first
+    const months = [];
+    for (const s of sess) {
+      const k = M.dateOf(s.startedAt).slice(0, 7);
+      if (months.at(-1)?.k !== k) months.push({ k, list: [] });
+      months.at(-1).list.push(s);
+    }
+    const thisYear = M.localDate().slice(0, 4);
+    h += months.map(({ k, list: ms }) => `<div class="psub m small">${MONL[+k.slice(5) - 1]}${k.slice(0, 4) === thisYear ? '' : ` ${k.slice(0, 4)}`}</div><div class="card list">${ms.map((s) => `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
+        <span class="m small">${esc(sessionLine(s))}</span></span><span class="m">›</span></button>`).join('')}</div>`).join('');
+    h += '<button class="card linkrow" data-act="go" data-v="exercises"><span><b>Alle Übungen</b> <span class="m">· Verlauf je Übung</span></span><span class="m">›</span></button>';
   }
   return h;
 }
 
 function renderExercise() {
   const e = S.exercises[S.sub];
-  if (!e) { S.view = 'history'; return renderHistory(); }
+  if (!e) { S.view = 'exercises'; return renderExercises(); }
   const hist = M.exerciseHistory(M.sortedSessions(S), e.id);
   if (e.kind === 'cardio' || hist[0]?.entry.sets.some(M.isCardio)) return renderCardioExercise(e, hist);
   // without a weight the curve shows the best repetitions or seconds
@@ -1118,7 +1159,7 @@ function renderExercise() {
       since = `<div class="card"><span class="lbl">Seit Planstart</span><b>${diff > 0 ? '+' : ''}${kg(diff)} ${unit}</b><span class="m small">ab ${fmtShort(plan.startDate)}</span></div>`;
     }
   }
-  let h = `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
+  let h = `${exBack()}
     <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${placesHtml(e.id)}${perHand(e.id) ? '<span class="m small">kg je Hand</span>' : ''}${band ? `<span class="m small">Kurve: Band ${esc(band)}</span>` : ''}${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     <div class="card chart"><svg data-chart="${esc(JSON.stringify(pts))}" data-unit="${unit}" role="img" aria-label="${free ? 'Bester Satz' : 'Höchstes Gewicht'} je Training"></svg></div>
     <div class="stats">${bestCard(hist, plan)}${since}</div>
@@ -1181,7 +1222,7 @@ function cardioChart(cardio) {
 function renderCardioExercise(e, hist) {
   const cardio = hist.filter((x) => x.entry.sets.some(M.isCardio));
   const total = cardio.reduce((a, x) => a + x.entry.sets.reduce((b, s) => b + (s.minutes || 0), 0), 0);
-  return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
+  return `${exBack()}
     <header class="ah"><span class="hgrid"><h1 class="h1s">${esc(e.name)}</h1>${placesHtml(e.id)}${picSearch(e.id, e.name)}</span>${picThumb(e.id, e.name)}</header>
     ${cardioChart(cardio)}
     <div class="stats"><div class="card"><span class="lbl">Insgesamt</span><b>${kg(total)} min</b><span class="m small">${plural(cardio.length, 'Training', 'Trainings')}</span></div></div>
@@ -1270,12 +1311,12 @@ function drawCharts() {
 
 function renderSession() {
   const s = S.sessions[S.sub];
-  if (!s) { S.view = 'history'; return renderHistory(); }
+  if (!s) { S.view = 'diary'; return renderDiary(); }
   const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
-  return `<button class="linklike acc back" data-act="go" data-v="history">‹ Verlauf</button>
+  return `<button class="linklike acc back" data-act="go" data-v="diary">‹ Tagebuch</button>
     <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.reentry ? ' · sanfter Einstieg' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span>${checkinText(s) ? `<br><span class="m small">${esc(checkinText(s))}</span>` : ''}${s.editedAt ? `<br><span class="m small">nachträglich geändert am ${fmtDay(s.editedAt)}</span>` : ''}</header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
-    <div class="card list">${s.exercises.map((x) => `<div class="li"><span><b>${esc(x.name)}</b>${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
+    <div class="card list">${s.exercises.map((x) => `<div class="li"><span>${S.exercises[x.exerciseId] ? `<button class="linklike strong" data-act="exdetail" data-id="${esc(x.exerciseId)}">${esc(x.name)} ›</button>` : `<b>${esc(x.name)}</b>`}${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
       <span class="right">${x.skipped ? '<span class="m">nicht gemacht</span>' : x.sets.map((st) => `${esc(M.isCardio(st) ? cardioText(st) : setText(st))}${st.effort ? ` <span class="m small">${M.EFFORT_LABEL[st.effort]}</span>` : ''}`).join('<br>')}</span></div>`).join('')}</div>
     ${s.source === 'app' ? `<button class="btn" data-act="editsession" data-id="${esc(s.id)}">Bearbeiten / nachtragen</button>${s.sharedAt ? '' : sendButton(s)}` : ''}
     <div class="row2"><button class="btn" data-act="sharesession" data-id="${esc(s.id)}">Teilen</button><button class="btn danger" data-act="delsession" data-id="${esc(s.id)}">Löschen</button></div>`;
@@ -1310,7 +1351,7 @@ function renderSessEditSet(x, i, st, j) {
 function renderSessEdit() {
   const se = S.sessEdit;
   const s = S.sessions[se?.id];
-  if (!s) { S.view = 'history'; return renderHistory(); }
+  if (!s) { S.view = 'diary'; return renderDiary(); }
   let h = `<button class="linklike acc back" data-act="secancel">‹ ${esc(s.dayName)}</button>
     <header><h1 class="h1s">Training bearbeiten</h1><span class="m small">${esc(s.dayName)} · ${esc(fmtDayLong(s.startedAt))}</span></header>`;
   se.draft.exercises.forEach((x, i) => {
@@ -1381,14 +1422,15 @@ function foodDraft(shown = null) {
 }
 const mealChips = (on, act) => `<div class="meals" role="group" aria-label="Art">${M.MEALS.map((t) => `<button class="chip ${t === on ? 'on' : ''}" data-act="${act}" data-t="${t}" aria-pressed="${t === on}">${M.MEAL_LABEL[t]}</button>`).join('')}</div>`;
 
+const DIARY_TABS = [['training', 'Training'], ['food', 'Essen'], ['body', 'Körper']];
 function renderDiary() {
-  const body = S.diaryTab === 'body';
+  const t = DIARY_TABS.some(([k]) => k === S.diaryTab) ? S.diaryTab : 'training';
   const n = nNews();
-  const day = body ? [] : M.foodOfDay(S, diaryDay());
+  const day = t === 'food' ? M.foodOfDay(S, diaryDay()) : [];
   const again = day.length && day.every((f) => f.sharedAt);
   return `<header class="ah"><h1>Tagebuch</h1></header>
-    <div class="seg"><button class="${body ? '' : 'on'}" data-act="diarytab" data-t="food">Essen</button><button class="${body ? 'on' : ''}" data-act="diarytab" data-t="body">Körper</button></div>
-    ${body ? renderBody() : renderFood()}
+    <div class="seg seg3">${DIARY_TABS.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-act="diarytab" data-t="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div>
+    ${t === 'body' ? renderBody() : t === 'food' ? renderFood() : renderTrainingLog()}
     ${n ? `<button class="btn g" data-act="sendcoach">An Coach senden (${n} neu)</button>` : ''}
     ${again ? '<button class="linklike small m center" data-act="sendday">Beim Coach ✓ · diesen Tag nochmal senden</button>' : ''}`;
 }
@@ -1952,8 +1994,8 @@ function renderMore() {
 
 // ---------- render ----------
 
-const VIEWS = { plans: renderPlans, plandetail: renderPlanDetail, summary: renderSummary, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, history: renderHistory, diary: renderDiary, foodedit: renderFoodEdit, measedit: renderMeasEdit, photoedit: renderPhotoEdit, photocmp: renderPhotoCompare, photoone: renderPhotoOne, exercise: renderExercise, session: renderSession, sessedit: renderSessEdit, data: renderData, more: renderMore };
-const TABS = [['plans', 'Pläne'], ['history', 'Verlauf'], ['diary', 'Tagebuch'], ['data', 'Daten'], ['more', 'Mehr']];
+const VIEWS = { today: renderToday, plans: renderPlans, plandetail: renderPlanDetail, summary: renderSummary, planedit: renderPlanEdit, training: renderTraining, finish: renderFinish, exercises: renderExercises, diary: renderDiary, foodedit: renderFoodEdit, measedit: renderMeasEdit, photoedit: renderPhotoEdit, photocmp: renderPhotoCompare, photoone: renderPhotoOne, exercise: renderExercise, session: renderSession, sessedit: renderSessEdit, data: renderData, more: renderMore };
+const TABS = [['today', 'Heute'], ['plans', 'Pläne'], ['diary', 'Tagebuch'], ['data', 'Daten'], ['more', 'Mehr']];
 
 /**
  * Re-render after typing into a field. Leaving a field by tapping a button fires "change" in the middle
@@ -1979,16 +2021,16 @@ for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () 
 
 function render() {
   clearTimeout(soonTimer);
-  if (S.view === 'training' && !S.active) S.view = 'plans';
+  if (S.view === 'training' && !S.active) S.view = 'today';
   if (S.photosShown && !PHOTO_PAGES.includes(S.view)) coverPhotos();
   let body;
   try {
     body = VIEWS[S.view]();
   } catch (e) {
     log('error', `Anzeige „${S.view}“ fehlgeschlagen`, { msg: e.message, stack: e.stack });
-    body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="plans">Zu den Plänen</button></div>`;
+    body = `<div class="card errbox"><b>Hier ist etwas schiefgelaufen.</b><p class="small">${esc(e.message)}</p><button class="btn" data-act="go" data-v="today">Zur Übersicht</button></div>`;
   }
-  const tabView = { photocmp: 'diary', exercise: 'history', session: 'history', finish: 'plans', plandetail: 'plans', summary: S.sumOf?.from === 'more' ? 'more' : 'plans' }[S.view] || S.view;
+  const tabView = { photocmp: 'diary', exercise: 'diary', exercises: 'diary', session: 'diary', finish: 'today', plandetail: 'plans', summary: S.sumOf?.from === 'more' ? 'more' : 'plans' }[S.view] || S.view;
   const bar = TABS.some(([v]) => v === S.view) ? `<div class="appbar">${I.flame}<span>Bens <b>Fitness</b>App</span></div>` : '';
   const upd = S.updateReady && S.view !== 'training' ? '<div class="card banner"><div><b>Neue Version bereit</b><br><span class="m small">Pläne und Trainings bleiben erhalten.</span></div><button class="btn p" data-act="reload">Neu laden</button></div>' : '';
   const tabs = ['training', 'planedit', 'sessedit', 'foodedit', 'measedit', 'photoedit', 'photoone'].includes(S.view) ? '' : `<nav class="tabs">${TABS.map(([v, l]) => `<button data-act="go" data-v="${v}" class="${tabView === v ? 'on' : ''}">${I[v]}<span>${l}</span></button>`).join('')}</nav>`;
@@ -2288,7 +2330,7 @@ const ACT = {
       label: 'Verwerfen', style: 'danger',
       fn: () => modal({
         title: 'Training wirklich verwerfen?', text: 'Alle Sätze dieses Trainings gehen verloren.',
-        buttons: [{ label: 'Verwerfen', style: 'danger', fn: () => { discardActive(); S.view = 'plans'; render(); } }, { label: 'Abbrechen' }],
+        buttons: [{ label: 'Verwerfen', style: 'danger', fn: () => { discardActive(); S.view = 'today'; render(); } }, { label: 'Abbrechen' }],
       }),
     };
     if (nDone && open.length) {
@@ -2341,11 +2383,12 @@ const ACT = {
     if (!M.hasNews(file)) return toast('Alles schon beim Coach');
     await sendFile(file, file.sessions.length ? `training-${M.localDate()}-${file.sessions.length}-neu.json` : `tagebuch-${M.localDate()}.json`, 'An Coach gesendet');
   },
-  histtab({ t }) { S.histTab = t; render(); },
+  cal8() { S.open.cal8 = !S.open.cal8; render(); },
   cmetric({ k }) { S.cardioMetric = k; render(); },
   pic({ id }) { S.pic = id; render(); },
   picclose() { S.pic = null; render(); },
-  exdetail({ id }) { S.view = 'exercise'; S.sub = id; render(); window.scrollTo(0, 0); },
+  exdetail({ id }) { S.exBack = { view: S.view, sub: S.sub }; S.view = 'exercise'; S.sub = id; render(); window.scrollTo(0, 0); },
+  exback() { const b = S.exBack?.view === 'session' && S.sessions[S.exBack.sub] ? S.exBack : { view: 'exercises', sub: null }; S.view = b.view; S.sub = b.sub; render(); window.scrollTo(0, 0); },
   sessdetail({ id }) { S.view = 'session'; S.sub = id; render(); window.scrollTo(0, 0); },
   delsession({ id }) {
     const s = S.sessions[id];
@@ -2355,7 +2398,7 @@ const ACT = {
         try { await DB.deleteRecord('sessions', id); } catch (e) { log('error', 'Training löschen fehlgeschlagen', { msg: e.message }); toast('Löschen fehlgeschlagen'); return; }
         delete S.sessions[id];
         log('info', 'Training gelöscht', { id });
-        S.view = 'history'; render();
+        S.view = 'diary'; render();
       } }, { label: 'Abbrechen' }],
     });
   },
@@ -2394,7 +2437,7 @@ const ACT = {
   sesave() { return seDirty() ? saveSessEdit() : ACT.secancel(); },
 
   // diary: food
-  diarytab({ t }) { S.diaryTab = t; render(); },
+  diarytab({ t }) { S.diaryTab = t; setMeta('diaryTab', t); render(); },
   fday({ n }) {
     const d = M.addDays(diaryDay(), +n);
     S.day = d >= M.localDate() ? null : d;
@@ -2722,7 +2765,7 @@ const ACT = {
         title: 'Wirklich alles löschen?', text: 'Das lässt sich nicht rückgängig machen.',
         buttons: [{ label: 'Endgültig löschen', style: 'danger', fn: async () => {
           await DB.clearAll();
-          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {}, active: null, view: 'plans' });
+          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {}, active: null, view: 'today', diaryTab: 'training' });
           dropPhotoUrls();
           keepAwake(false);
           log('warn', 'Alle Daten gelöscht');
@@ -2969,6 +3012,7 @@ async function boot() {
     Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, foodLog: st.foodLog, measurements: st.measurements, photos: st.photos, meta: st.meta });
     initLog(st.meta.log);
     S.active = st.meta.active || null;
+    if (st.meta.diaryTab) S.diaryTab = st.meta.diaryTab;
   } catch (e) {
     log('error', 'Gespeicherte Daten konnten nicht geladen werden', { msg: e.message });
     $app.innerHTML = `<div class="card errbox"><b>Die gespeicherten Daten konnten nicht geladen werden.</b><p class="small">${esc(e.message)}</p></div>`;
