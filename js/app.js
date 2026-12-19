@@ -130,9 +130,9 @@ const I = {
   data: '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg>',
   more: '<svg width="22" height="22" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="15.5" cy="10" r="1.8"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>',
-  // flame logo; js/app.js and the PNG icons (rendered from the same geometry) must match
-  flameSm: '<svg class="flsm" viewBox="14 2 36 52" aria-hidden="true"><path fill="#ff6a2b" d="M33 4c2 10 15 16 15 32a16 16 0 0 1-32 0c0-8 4.5-12.5 8-16 0 6 2 9 6 10-1-10 1-18 3-26z"/></svg>',
-  flame: '<svg class="logo" viewBox="14 2 36 52" aria-hidden="true"><path fill="#ff6a2b" d="M33 4c2 10 15 16 15 32a16 16 0 0 1-32 0c0-8 4.5-12.5 8-16 0 6 2 9 6 10-1-10 1-18 3-26z"/><path fill="#ffb18a" d="M32 24C33.5 30 40 33 40 41A8 8 0 0 1 24 41C24 37 26 34 28 32.5C28 35 29.5 36.5 31 37C30.5 33 31 28 32 24Z"/></svg>',
+  // logo "steps up": js/app.js and the PNG icons (rendered from the same geometry, see KONZEPT.md) must match
+  flameSm: '<svg class="flsm" viewBox="8 16 48 40" aria-hidden="true"><rect x="10" y="38" width="11" height="16" rx="4" fill="#3dd6c6" opacity=".45"/><rect x="26.5" y="28" width="11" height="26" rx="4" fill="#3dd6c6" opacity=".72"/><rect x="43" y="18" width="11" height="36" rx="4" fill="#3dd6c6"/></svg>',
+  flame: '<svg class="logo" viewBox="6 6 52 52" aria-hidden="true"><rect x="10" y="38" width="11" height="16" rx="4" fill="#3dd6c6" opacity=".45"/><rect x="26.5" y="28" width="11" height="26" rx="4" fill="#3dd6c6" opacity=".72"/><rect x="43" y="18" width="11" height="36" rx="4" fill="#3dd6c6"/><path d="M12 26l14-12 6 5 12-9M38 9h7v7" fill="none" stroke="#f4f5f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   bell: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg>',
 };
 
@@ -794,7 +794,8 @@ function setupLine(x) {
 
 // ---------- exercise pictures ----------
 
-const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+/** Exercise drawings were made in orange; they follow the accent colour, also those already saved. */
+const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replaceAll('#ff6a2b', '#3dd6c6'))}`;
 /** Small picture of the exercise; tap opens it large. Nothing when the exercise has none. */
 function picThumb(id, name, size = '') {
   const img = S.exercises[id]?.image;
@@ -840,7 +841,7 @@ function renderRest() {
     ${done?.done && !done.warm ? effortRow(x.lastDone, done, workNo(x, x.lastDone)) : ''}
     ${raiseLine(x)}
     <div class="restrow">
-      <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="12"/>
+      <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#1f2226" stroke-width="12"/>
         <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${CIRC * (1 - Math.max(0, rem) / r.total)}" transform="rotate(-90 90 90)"/></svg>
         <div><span class="m small" data-rest-label>${over ? 'Pause vorbei' : 'Pause'}</span><b data-rest-time>${over ? '+' + fmtDur(-rem) : fmtDur(rem)}</b><span class="m small">von ${fmtDur(r.total)}</span></div></div>
       <div class="restadj"><button class="btn" data-act="restadd" data-s="15">+15 s</button><button class="btn" data-act="restadd" data-s="-15">–15 s</button></div>
@@ -882,7 +883,7 @@ function renderHold() {
   <div class="sheet hold" role="dialog" aria-label="Countdown">
     <div class="center"><b>${esc(curEx().name)}</b> <span class="m">· ${rowLabel(curEx(), curEx().sel, true)}</span></div>
     <div class="m center" data-hold-label>${v.label}</div>
-    <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="10"/>
+    <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#1f2226" stroke-width="10"/>
       <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--ok)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${v.offset}" transform="rotate(-90 90 90)"/></svg>
       <div><b data-hold-time>${v.time}</b><span class="m">von ${c.total} s</span></div></div>
     <div class="row2"><button class="btn" data-act="holdcancel">Abbrechen</button><button class="btn" data-act="holdadd">+${SEC_STEP} s</button></div>
@@ -1268,7 +1269,7 @@ function drawBody(svg) {
     if (hi - lo < u.span) { const mid = (hi + lo) / 2; lo = mid - u.span / 2; hi = mid + u.span / 2; } // tiny changes shouldn't look huge
     const top = y + 6, h = u.height - 16;
     const Y = (v) => top + ((hi - v) / (hi - lo)) * h;
-    s += axisTicks(lo, hi, u.ticks).map((v) => `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2e35"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
+    s += axisTicks(lo, hi, u.ticks).map((v) => `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1f2226"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" fill="#8a9097" font-size="12">${kg(v)}</text>`).join('');
     if (single) s += `<line x1="${X(lp.t) + 10}" x2="${W - R}" y1="${Y(lp.v)}" y2="${Y(lp.v)}" stroke="#6b7078" stroke-width="1.5" stroke-dasharray="3 5"/>`;
     if (pts.length > 1) s += `<polyline points="${pts.map((p) => `${X(p.t)},${Y(u.trend ? p.avg : p.v)}`).join(' ')}" fill="none" stroke="${u.color}" stroke-width="${u.width}" stroke-linejoin="round"/>`;
     s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="${pts.length > 1 ? 3.5 : 5}" fill="${u.trend && pts.length > 1 ? '#9aa0a7' : u.color}"/>`).join('');
@@ -1302,7 +1303,7 @@ function drawCharts() {
     if (app.length > 1) s += `<polyline points="${app.map((p) => `${X(p.t)},${Y(p.w)}`).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
     s += pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.w)}" r="4.5" fill="${p.gf ? '#6b7078' : 'var(--acc)'}"/>`).join('');
     const lp = pts[pts.length - 1];
-    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#eef0f2" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
+    s += `<text x="${Math.min(X(lp.t), W - R)}" y="${Y(lp.w) - 10}" text-anchor="end" fill="#f4f5f6" font-size="12" font-weight="600">${kg(lp.w)} ${unit}</text>`;
     s += `<text x="${L}" y="${H - 6}" fill="#8a9097" font-size="12">${fmtShort(pts[0].d)}</text>`;
     if (pts.length > 1) s += `<text x="${W - R}" y="${H - 6}" text-anchor="end" fill="#8a9097" font-size="12">${fmtShort(lp.d)}</text>`;
     svg.innerHTML = s;

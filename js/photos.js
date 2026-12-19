@@ -38,7 +38,7 @@ export async function openImage(blob) {
 /** Draws src into the frame. t: offset of its centre as a part of the frame (x, y) and zoom (1 = fills the frame). */
 export function paint(ctx, w, h, src, t) {
   const s = Math.max(w / src.width, h / src.height) * t.z;
-  ctx.fillStyle = '#1c1f24';
+  ctx.fillStyle = '#131518';
   ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(src, w / 2 + t.x * w - (src.width * s) / 2, h / 2 + t.y * h - (src.height * s) / 2, src.width * s, src.height * s);
