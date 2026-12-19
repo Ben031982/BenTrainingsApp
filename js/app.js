@@ -18,7 +18,7 @@ const S = {
   planEdit: null,        // { planId, dayId, day (draft copy), open }
   next: {},              // picking the next training date: { sheet, edit, other, skip }
   sessEdit: null,        // past training being edited: { id, draft (copy), orig (JSON), open }
-  diaryTab: 'training', day: null, // diary: training, food or body (the last choice is kept); the day shown (null = today)
+  diaryTab: 'food', day: null, // diary: training, food or body (the tab bar always opens food, 3.5.1); the day shown (null = today)
   food: { type: null, time: null, text: '' }, // quick entry; type and time stay null until picked by hand
   foodEdit: null,        // diary entry being edited: { id, draft: { type, text, date, time }, orig (JSON) }
   measEdit: null,        // measurement being added or edited: { id (null = new), draft (texts as typed), orig (JSON) }
@@ -1103,7 +1103,7 @@ const exBack = () => `<button class="linklike acc back" data-act="exback">‹ ${
 /** All exercises with a history, grouped like the plans (reached from the training history). */
 function renderExercises() {
   const sess = M.sortedSessions(S);
-  let h = '<button class="linklike acc back" data-act="go" data-v="diary">‹ Tagebuch</button><h1 class="h1s">Alle Übungen</h1>';
+  let h = '<button class="linklike acc back" data-act="go" data-v="diary" data-t="training">‹ Tagebuch</button><h1 class="h1s">Alle Übungen</h1>';
   {
     // grouped by plan day (order as in the plan), then substitutes, then exercises in no plan (newest first)
     const hist = new Map(Object.keys(S.exercises).map((id) => [id, M.exerciseHistory(sess, id)]).filter(([, hh]) => hh.length));
@@ -1331,7 +1331,7 @@ function renderSession() {
   const s = S.sessions[S.sub];
   if (!s) { S.view = 'diary'; return renderDiary(); }
   const min = s.endedAt ? Math.round((M.ms(s.endedAt) - M.ms(s.startedAt)) / 60000) : null;
-  return `<button class="linklike acc back" data-act="go" data-v="diary">‹ Tagebuch</button>
+  return `<button class="linklike acc back" data-act="go" data-v="diary" data-t="training">‹ Tagebuch</button>
     <header><h1 class="h1s">${esc(s.dayName)}</h1><span class="m">${esc(fmtDayLong(s.startedAt))} · ${fmtTime(s.startedAt)}${s.endedAt ? `–${fmtTime(s.endedAt)}` : ''}${min != null ? ` · ${min} min` : ''}${s.short ? ' · Kurzversion' : ''}${s.reentry ? ' · sanfter Einstieg' : ''}${s.source === 'gainsfire' ? ' · aus Gainsfire' : ''}</span>${checkinText(s) ? `<br><span class="m small">${esc(checkinText(s))}</span>` : ''}${s.editedAt ? `<br><span class="m small">nachträglich geändert am ${fmtDay(s.editedAt)}</span>` : ''}</header>
     ${s.note ? `<div class="card small">${esc(s.note)}</div>` : ''}
     <div class="card list">${s.exercises.map((x) => `<div class="li"><span>${S.exercises[x.exerciseId] ? `<button class="linklike strong" data-act="exdetail" data-id="${esc(x.exerciseId)}">${esc(x.name)} ›</button>` : `<b>${esc(x.name)}</b>`}${x.replaces ? `<br><span class="m small">Ersatz für ${esc(exName(x.replaces))}</span>` : ''}${x.warmupSets?.length ? `<br><span class="m small">Aufwärmen ${esc(setsText(x.warmupSets))}</span>` : ''}${x.target ? `<br><span class="m small">Ziel ${esc(targetText(x.target, x.exerciseId))}</span>` : ''}${x.note ? `<br><span class="m small">${esc(x.note)}</span>` : ''}</span>
@@ -1442,7 +1442,7 @@ const mealChips = (on, act) => `<div class="meals" role="group" aria-label="Art"
 
 const DIARY_TABS = [['training', 'Training'], ['food', 'Essen'], ['body', 'Körper']];
 function renderDiary() {
-  const t = DIARY_TABS.some(([k]) => k === S.diaryTab) ? S.diaryTab : 'training';
+  const t = DIARY_TABS.some(([k]) => k === S.diaryTab) ? S.diaryTab : 'food';
   const n = nNews();
   const day = t === 'food' ? M.foodOfDay(S, diaryDay()) : [];
   const again = day.length && day.every((f) => f.sharedAt);
@@ -2098,7 +2098,7 @@ function openCheckin(p, d, short) {
 const APP_FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './js/app.js', './js/model.js', './js/db.js', './js/timer.js', './js/photos.js', './js/log.js'];
 
 const ACT = {
-  go({ v }) { if (v === 'diary') { S.day = null; S.open.measOld = false; S.food = emptyFood(S.food.text); } S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
+  go({ v, t }) { if (v === 'diary') { S.diaryTab = t || 'food'; S.day = null; S.open.measOld = false; S.food = emptyFood(S.food.text); } S.view = v; S.sub = null; render(); window.scrollTo(0, 0); },
   toggle({ k }) { S.open[k] = !S.open[k]; render(); },
   plandetail({ p, d }) { S.detail = { p, d }; S.view = 'plandetail'; render(); window.scrollTo(0, 0); },
   areatoggle({ a }) {
@@ -2455,7 +2455,7 @@ const ACT = {
   sesave() { return seDirty() ? saveSessEdit() : ACT.secancel(); },
 
   // diary: food
-  diarytab({ t }) { S.diaryTab = t; setMeta('diaryTab', t); render(); },
+  diarytab({ t }) { S.diaryTab = t; render(); },
   fday({ n }) {
     const d = M.addDays(diaryDay(), +n);
     S.day = d >= M.localDate() ? null : d;
@@ -2783,7 +2783,7 @@ const ACT = {
         title: 'Wirklich alles löschen?', text: 'Das lässt sich nicht rückgängig machen.',
         buttons: [{ label: 'Endgültig löschen', style: 'danger', fn: async () => {
           await DB.clearAll();
-          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {}, active: null, view: 'today', diaryTab: 'training' });
+          Object.assign(S, { exercises: {}, plans: {}, sessions: {}, foodLog: {}, measurements: {}, photos: {}, meta: {}, active: null, view: 'today', diaryTab: 'food' });
           dropPhotoUrls();
           keepAwake(false);
           log('warn', 'Alle Daten gelöscht');
@@ -3030,7 +3030,6 @@ async function boot() {
     Object.assign(S, { exercises: st.exercises, plans: st.plans, sessions: st.sessions, foodLog: st.foodLog, measurements: st.measurements, photos: st.photos, meta: st.meta });
     initLog(st.meta.log);
     S.active = st.meta.active || null;
-    if (st.meta.diaryTab) S.diaryTab = st.meta.diaryTab;
   } catch (e) {
     log('error', 'Gespeicherte Daten konnten nicht geladen werden', { msg: e.message });
     $app.innerHTML = `<div class="card errbox"><b>Die gespeicherten Daten konnten nicht geladen werden.</b><p class="small">${esc(e.message)}</p></div>`;

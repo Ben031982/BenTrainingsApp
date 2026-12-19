@@ -111,6 +111,8 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Bestwerte mit Band gelten nur für dasselbe Band.
 - Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
+**Neu in Version 3.5.1 (19.12.2026):** Ein Tipp auf „Tagebuch“ unten öffnet immer „Essen“ mit dem heutigen Tag, weil Ben dort täglich mehrmals einträgt. Der zuletzt gewählte Reiter wird nicht mehr gespeichert. „‹ Tagebuch“ aus einem Training oder aus „Alle Übungen“ führt zurück zu „Training“, „Messen“ und „Fotos“ auf Heute führen zu „Körper“.
+
 **Neu in Version 3.5 (Feinschliff, umgesetzt 19.12.2026):**
 - Kleine türkise Symbole in dunkel getönten Kacheln (`ic()` und `ICONS` in app.js, eigene Strichzeichnungen im 24er-Raster): bei „Fällig“ (Maßband, Wolke, Kamera), „An Coach senden“, „Plan einfügen“, „Als Nächstes“ (Hantel), „Letztes Mal“ (Uhr), im Tagebuch je Mahlzeit (Tasse, Besteck, Keks, Glas, Mond), je Training (Hantel) und je ältere Messung (Maßband).
 - Essens-Einträge zeigen jetzt die Mahlzeit fett mit Uhrzeit und darunter, was gegessen wurde.
@@ -128,7 +130,7 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 **Neu in Version 3.3 (Aufräumen nach Bens Wunsch, umgesetzt 19.12.2026):**
 - Neuer erster Tab **„Heute“**, die App öffnet dort: „Als Nächstes“ mit dem geplanten Termin, „Diese Woche“ in einer Reihe (Tage fürs Wochenziel gefüllt, andere Trainings nur umrandet), „Fällig“ (Messen und Fotos, Sichern, Fotos sichern; nur wenn etwas ansteht), Paket-Erinnerungen, „An Coach senden“ und „Plan einfügen“.
 - **„Pläne“** zeigt nur noch Bereiche, Pakete und Trainingstage. Ben fand Woche, Messen und Sichern dort fehl am Platz.
-- Der Tab **„Verlauf“ ist im Tagebuch aufgegangen**: Schalter Training · Essen · Körper, Training vorne; die App merkt sich den zuletzt gewählten Schalter. Training zeigt 4 Wochen (auf Wunsch 8) und die Trainings nach Monat, ohne Tagesansicht.
+- Der Tab **„Verlauf“ ist im Tagebuch aufgegangen**: Schalter Training · Essen · Körper, Training vorne; die App merkte sich bis 3.5 den zuletzt gewählten Schalter (ab 3.5.1 öffnet die Tab-Leiste immer Essen). Training zeigt 4 Wochen (auf Wunsch 8) und die Trainings nach Monat, ohne Tagesansicht.
 - Verlauf je Übung: im Training antippen oder über „Alle Übungen“ am Ende der Liste; zurück geht es dorthin, woher man kam.
 - Leiste: Heute · Pläne · Tagebuch · Daten · Mehr. Danach geplant: die Optik über alle Seiten.
 
