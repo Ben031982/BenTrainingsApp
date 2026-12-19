@@ -111,6 +111,8 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Bestwerte mit Band gelten nur für dasselbe Band.
 - Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
+**Neu in Version 3.5.2 (19.12.2026):** Der Beispieltext im Essensfeld passt zur gewählten Mahlzeit (Frühstück: 2 Brötchen mit Käse, Mittag: Teller Nudeln mit Soße, Abend: Salat mit Hähnchen, Snack: halbe Tüte Chips, Getränk: Cappuccino).
+
 **Neu in Version 3.5.1 (19.12.2026):** Ein Tipp auf „Tagebuch“ unten öffnet immer „Essen“ mit dem heutigen Tag, weil Ben dort täglich mehrmals einträgt. Der zuletzt gewählte Reiter wird nicht mehr gespeichert. „‹ Tagebuch“ aus einem Training oder aus „Alle Übungen“ führt zurück zu „Training“, „Messen“ und „Fotos“ auf Heute führen zu „Körper“.
 
 **Neu in Version 3.5 (Feinschliff, umgesetzt 19.12.2026):**

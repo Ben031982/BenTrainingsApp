@@ -1453,6 +1453,9 @@ function renderDiary() {
     ${again ? '<button class="linklike small m center" data-act="sendday">Beim Coach ✓ · diesen Tag nochmal senden</button>' : ''}`;
 }
 
+/** Example text in the food field, per meal (3.5.2). */
+const FOOD_HINT = { breakfast: '2 Brötchen mit Käse', lunch: 'Teller Nudeln mit Soße', dinner: 'Salat mit Hähnchen', snack: 'halbe Tüte Chips', drink: 'Cappuccino' };
+
 function renderFood() {
   const d = foodDraft();
   S.food.shown = d.type; // what is saved is what the chips show, even if the clock moves on
@@ -1465,7 +1468,7 @@ function renderFood() {
       <span><b>${ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : fmtDayLong(d.date)}</b>${ago <= 1 ? ` <span class="m small">${fmtDayLong(d.date)}</span>` : ''}${ago > 0 ? '<br><button class="linklike small acc" data-act="ftoday">Zurück zu heute</button>' : ''}</span>
       <button data-act="fday" data-n="1" aria-label="Tag vor" ${ago <= 0 ? 'disabled' : ''}>›</button></div>
     <section class="card stackc">${mealChips(d.type, 'ftype')}
-      <input id="ftext" class="field" data-bind="food" value="${esc(d.text)}" maxlength="300" placeholder="z. B. halbe Tüte Chips" aria-label="Was und ungefähr wie viel" autocomplete="off" enterkeyhint="done">
+      <input id="ftext" class="field" data-bind="food" value="${esc(d.text)}" maxlength="300" placeholder="z. B. ${FOOD_HINT[d.type] || 'halbe Tüte Chips'}" aria-label="Was und ungefähr wie viel" autocomplete="off" enterkeyhint="done">
       ${often.length ? `<div class="often">${often.map((t) => `<button class="chip" data-act="foften" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
       <label class="lbl foodtime" for="ftime">Uhrzeit (antippen zum Ändern)</label>
       <div class="foodrow"><input id="ftime" class="field" type="time" data-change="ftime" value="${d.time}"><button class="btn p" data-act="fsave">Speichern</button></div>
