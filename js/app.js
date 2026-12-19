@@ -136,6 +136,23 @@ const I = {
   bell: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg>',
 };
 
+/** Small turquoise icons in a tile (3.5): what a row is about, at a glance. */
+const ICONS = {
+  barbell: '<path d="M2 12h20M6 7v10M3.5 9v6M18 7v10M20.5 9v6"/>',
+  ruler: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v3M10.5 7v4M14 7v3M17.5 7v4"/>',
+  upload: '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4 4 0 0 1-1 7.9"/><path d="M12 12v8M9 15l3-3 3 3"/>',
+  camera: '<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
+  import: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/>',
+  history: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  breakfast: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M9 3.5v2M12.5 3.5v2"/>',
+  lunch: '<path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 21V3c-2.5 1.5-3.5 4-3.5 8h3.5"/>',
+  dinner: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  snack: '<circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M14.5 9h.01M13 14.5h.01M8.5 15h.01" stroke-width="2.6"/>',
+  drink: '<path d="M6 4h12l-1.5 15.5a1.7 1.7 0 0 1-1.7 1.5H9.2a1.7 1.7 0 0 1-1.7-1.5z"/><path d="M6.8 10h10.4"/>',
+};
+const ic = (name, cls = '') => `<span class="ic ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg></span>`;
+
 // ---------- settings and persistence ----------
 
 const settings = () => ({ sound: true, awake: true, shortcut: 'Satzpause', ...(S.meta.settings || {}) });
@@ -304,17 +321,17 @@ function nextRow() {
 /** What is due: measuring and photos, the backup, unsaved photos. Nothing due, no card. */
 function renderDue() {
   const rows = [];
-  const row = (act, title, sub) => `<button class="duerow" data-act="${act}"><span><b>${title}</b>${sub ? `<br><span class="m small">${sub}</span>` : ''}</span><span class="acc">›</span></button>`;
+  const row = (act, title, sub, icon) => `<button class="duerow" data-act="${act}">${ic(icon)}<span class="grow"><b>${title}</b>${sub ? `<br><span class="m small">${sub}</span>` : ''}</span><span class="acc">›</span></button>`;
   const ago = M.measureDue(S);
-  if (M.photosDue(S)) rows.push(row('photosnow', ago ? 'Messen und Fotos' : 'Fotos', ago ? `letzte Messung ${relDay(ago)}` : 'alle 4 Wochen'));
-  else if (ago) rows.push(row('measurenow', 'Messen', `letzte Messung ${relDay(ago)}`));
+  if (M.photosDue(S)) rows.push(row('photosnow', ago ? 'Messen und Fotos' : 'Fotos', ago ? `letzte Messung ${relDay(ago)}` : 'alle 4 Wochen', 'camera'));
+  else if (ago) rows.push(row('measurenow', 'Messen', `letzte Messung ${relDay(ago)}`, 'ruler'));
   const due = M.backupDue(S, S.meta.lastBackupAt);
   if (due) {
     const last = S.meta.lastBackupAt;
-    rows.push(row('backup', 'Sichern', `${last ? `seit ${fmtShort(M.dateOf(last))} neu` : 'noch nie gesichert'}: ${contentText(due)}`));
+    rows.push(row('backup', 'Sichern', `${last ? `seit ${fmtShort(M.dateOf(last))} neu` : 'noch nie gesichert'}: ${contentText(due)}`, 'upload'));
   }
   const pics = M.photosUnsaved(S, S.meta.lastPhotoBackupAt);
-  if (pics) rows.push(row('photobackup', 'Fotos sichern', `${plural(pics, 'Foto', 'Fotos')} noch nicht gesichert`));
+  if (pics) rows.push(row('photobackup', 'Fotos sichern', `${plural(pics, 'Foto', 'Fotos')} noch nicht gesichert`, 'upload'));
   return rows.length ? `<section class="card due"><span class="m small">Fällig</span>${rows.join('')}</section>` : '';
 }
 
@@ -333,8 +350,8 @@ function renderToday() {
   h += renderWeekCard(list, sess, next || S.active ? '' : nextRow());
   h += renderDue();
   const n = nNews();
-  h += `<section class="card links">${n ? `<button class="duerow" data-act="sendcoach"><span><b>An Coach senden</b> <span class="m">· ${n} neu</span></span><span class="m">›</span></button>` : ''}
-    <button class="duerow" data-act="go" data-v="data"><span><b>Plan einfügen</b></span><span class="m">›</span></button></section>`;
+  h += `<section class="card links">${n ? `<button class="duerow" data-act="sendcoach">${ic('send')}<span class="grow"><b>An Coach senden</b> <span class="m">· ${n} neu</span></span><span class="m">›</span></button>` : ''}
+    <button class="duerow" data-act="go" data-v="data">${ic('import')}<span class="grow"><b>Plan einfügen</b></span><span class="m">›</span></button></section>`;
   return h;
 }
 
@@ -413,7 +430,7 @@ function renderNextUp(sess) {
   const p = nx.plan;
   const d = p.days.find((q) => q.id === nx.dayId);
   return `<section class="card next">
-    <span class="lbl">${nx.done ? `Wochenziel erreicht · ${esc(nx.area)}` : `Als Nächstes · ${esc(nx.area)}`}</span>
+    <span class="lbl nextlbl">${ic('barbell')}${nx.done ? `Wochenziel erreicht · ${esc(nx.area)}` : `Als Nächstes · ${esc(nx.area)}`}</span>
     <button class="nexthead" data-act="plandetail" data-p="${esc(p.id)}" data-d="${esc(d.id)}"><span><b class="pn">${esc(d.name)}</b><br>
       <span class="m small">${esc(dayInfo(d))} · ${lastText(M.lastDaySession(p, d, sess))}</span></span><span class="m">›</span></button>
     ${startButtons(p, d, !nx.done)}
@@ -706,9 +723,9 @@ function renderTraining() {
     ${swapLine(x, anyDone)}
     ${setupLine(x)}
     ${picSearch(x.exerciseId, x.name)}
-    <div class="small last">${last
+    <div class="small last">${ic('history', 'sm')}<span>${last
       ? `<span class="m">Letztes Mal ${fmtDay(last.session.startedAt)}${last.session.source === 'gainsfire' ? ' (Gainsfire)' : ''}:</span> ${esc(setsText(last.entry.sets))}`
-      : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</div></div>${picThumb(x.exerciseId, x.name)}</div></div>`;
+      : '<span class="m">Noch kein Verlauf für diese Übung</span>'}</span></div></div>${picThumb(x.exerciseId, x.name)}</div></div>`;
   if (mine) h += `<div class="cnote own small"><b>Deine Notiz vom ${fmtDay(mine.at)}:</b> ${esc(mine.text)}</div>`;
   h += coachNotes(x).map((q) => `<div class="cnote small"><b>${esc(q.label)}:</b> ${esc(q.text)}</div>`).join('');
   if (x.ease) h += `<div class="small m">Sanfter Einstieg: ${easeText(x)}</div>`;
@@ -1130,7 +1147,7 @@ function renderTrainingLog() {
       months.at(-1).list.push(s);
     }
     const thisYear = M.localDate().slice(0, 4);
-    h += months.map(({ k, list: ms }) => `<div class="psub m small">${MONL[+k.slice(5) - 1]}${k.slice(0, 4) === thisYear ? '' : ` ${k.slice(0, 4)}`}</div><div class="card list">${ms.map((s) => `<button class="li tap" data-act="sessdetail" data-id="${esc(s.id)}"><span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
+    h += months.map(({ k, list: ms }) => `<div class="psub m small">${MONL[+k.slice(5) - 1]}${k.slice(0, 4) === thisYear ? '' : ` ${k.slice(0, 4)}`}</div><div class="card list">${ms.map((s) => `<button class="li tap irow" data-act="sessdetail" data-id="${esc(s.id)}">${ic('barbell')}<span><b>${fmtDay(s.startedAt)}</b> ${esc(s.dayName)}${s.source === 'gainsfire' ? ' <span class="tag">Gainsfire</span>' : ''}<br>
         <span class="m small">${esc(sessionLine(s))}</span></span><span class="m">›</span></button>`).join('')}</div>`).join('');
     h += '<button class="card linkrow" data-act="go" data-v="exercises"><span><b>Alle Übungen</b> <span class="m">· Verlauf je Übung</span></span><span class="m">›</span></button>';
   }
@@ -1454,7 +1471,7 @@ function renderFood() {
       <div class="foodrow"><input id="ftime" class="field" type="time" data-change="ftime" value="${d.time}"><button class="btn p" data-act="fsave">Speichern</button></div>
       ${guessed ? `<span class="m small">${d.time} Uhr ist ein Vorschlag für ${M.MEAL_LABEL[d.type]}.</span>` : ''}
     </section>
-    ${list.length ? `<div class="card list">${list.map((f) => `<button class="li tap foodli" data-act="fedit" data-id="${esc(f.id)}"><span class="m">${fmtTime(f.at)}</span><span class="grow">${esc(f.text)}<br><span class="m small">${M.MEAL_LABEL[f.type]}</span></span><span class="m">›</span></button>`).join('')}</div>`
+    ${list.length ? `<div class="card list">${list.map((f) => `<button class="li tap foodli" data-act="fedit" data-id="${esc(f.id)}">${ic(f.type)}<span class="grow"><b>${M.MEAL_LABEL[f.type]}</b> <span class="m">· ${fmtTime(f.at)}</span><br><span class="m small">${esc(f.text)}</span></span><span class="m">›</span></button>`).join('')}</div>`
       : '<p class="m small center">Noch nichts eingetragen.</p>'}`;
 }
 
@@ -1500,7 +1517,7 @@ function renderBody() {
   const older = list.slice(1);
   if (!older.length) return h;
   return `${h}<button class="linklike small m center" data-act="toggle" data-k="measOld" aria-expanded="${!!S.open.measOld}">${S.open.measOld ? 'Ältere Messungen ausblenden' : 'Ältere Messung korrigieren'}</button>
-    ${S.open.measOld ? `<div class="card list">${older.map((m) => `<button class="li tap" data-act="medit" data-id="${esc(m.id)}"><span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>` : ''}`;
+    ${S.open.measOld ? `<div class="card list">${older.map((m) => `<button class="li tap irow" data-act="medit" data-id="${esc(m.id)}">${ic('ruler')}<span><b>${fmtDay(m.date)}</b> ${esc(measureText(m))}${m.note ? `<br><span class="m small">${esc(m.note)}</span>` : ''}</span><span class="m">›</span></button>`).join('')}</div>` : ''}`;
 }
 
 // ---------- progress photos ----------

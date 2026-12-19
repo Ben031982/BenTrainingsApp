@@ -389,3 +389,26 @@ h1.h1s { font-size: 26px; }
 .seg { border-radius: 14px; }
 .seg button { border-radius: 11px; }
 .modal { border-radius: 22px; }
+
+/* 3.5: icon tiles, big numbers while training, weekdays as rounded squares */
+.ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none; background: #0f2a27; color: var(--acc); }
+.ic svg { width: 19px; height: 19px; }
+.ic.sm { width: 26px; height: 26px; border-radius: 8px; }
+.ic.sm svg { width: 15px; height: 15px; }
+.duerow { justify-content: flex-start; gap: 12px; }
+.duerow .grow, .irow > span:nth-child(2) { flex: 1; }
+.irow { justify-content: flex-start; }
+.foodli { gap: 12px; align-items: center; }
+.nextlbl { display: flex; align-items: center; gap: 10px; }
+.last { display: flex; align-items: center; gap: 8px; }
+.act .step { grid-template-columns: 60px 1fr 60px; }
+.act .step > button { height: 60px; border-radius: 16px; }
+.act .num { font-size: 44px; font-weight: 800; letter-spacing: -.02em; }
+.act .step small { text-transform: uppercase; letter-spacing: .12em; font-size: 11px; font-weight: 600; }
+.act .step.sm { grid-template-columns: 46px 1fr 46px; }
+.act .step.sm > button { height: 52px; }
+.act .step.sm .num { font-size: 32px; }
+.ck { border-radius: 10px; }
+.wd { border-radius: 10px; height: auto; width: 100%; max-width: 38px; aspect-ratio: 1; justify-self: center; }
+.cal .wd { border-radius: 7px; height: 22px; aspect-ratio: auto; max-width: none; }
+.legend .wd { border-radius: 5px; aspect-ratio: auto; }

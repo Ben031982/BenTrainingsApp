@@ -111,6 +111,12 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Bestwerte mit Band gelten nur für dasselbe Band.
 - Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
+**Neu in Version 3.5 (Feinschliff, umgesetzt 19.12.2026):**
+- Kleine türkise Symbole in dunkel getönten Kacheln (`ic()` und `ICONS` in app.js, eigene Strichzeichnungen im 24er-Raster): bei „Fällig“ (Maßband, Wolke, Kamera), „An Coach senden“, „Plan einfügen“, „Als Nächstes“ (Hantel), „Letztes Mal“ (Uhr), im Tagebuch je Mahlzeit (Tasse, Besteck, Keks, Glas, Mond), je Training (Hantel) und je ältere Messung (Maßband).
+- Essens-Einträge zeigen jetzt die Mahlzeit fett mit Uhrzeit und darunter, was gegessen wurde.
+- Im Training stehen Gewicht und Wiederholungen in 44 Punkt (vorher 28), die Plus- und Minus-Knöpfe sind größer.
+- Wochentage und Haken als runde Quadrate statt Kreise.
+
 **Neu in Version 3.4 (neues Aussehen, Grundlage, umgesetzt 19.12.2026):** aus drei Entwürfen gemischt, die Ben ausgewählt hat.
 - Akzent Türkis `#3dd6c6` statt Orange, Text darauf `#04241f`; auch „erledigt“ ist türkis statt grün. Fast schwarzer Grund `#050607`, Karten `#131518`, ohne Rahmen, stärker abgerundet.
 - Überschriften und Übungsnamen in kräftigen Großbuchstaben, kleine Beschriftungen und Kartentitel gesperrt in Grau.
