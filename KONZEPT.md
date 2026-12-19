@@ -111,6 +111,12 @@ Eine Web-App (PWA), die vom Home-Bildschirm des iPhones startet wie eine normale
 - Bestwerte mit Band gelten nur für dasselbe Band.
 - Sieben Zeichnungen nach den Beschreibungen des Coachs: die sechs Übungen und Tischrudern als Ersatz ohne Band. Die Split-Kniebeuge ohne Gewicht hat eine eigene `id` (`split-kniebeuge-kg`), damit sich ihr Verlauf nicht mit dem der Kurzhantel-Variante mischt.
 
+**Neu in Version 3.2 (Satzpause, Wunsch von Ben, umgesetzt 19.12.2026):**
+- Der nächste Satz steht groß in der Mitte der Pause. Gewicht und Wiederholungen lassen sich dort schon ändern; spätere Sätze derselben Übung ziehen beim Gewicht mit wie im Training.
+- Ring kleiner, +15 s und –15 s daneben. Der Alarm ist ein Glocken-Knopf neben „Weiter“; die Erklärung kommt einmal beim ersten Antippen.
+- Weggefallen: der Alarm-Kasten mit Erklärung und die Zeile „Bildschirm bleibt an“ (die Einstellung bleibt unter „Mehr“).
+- Als Nächstes geplant (3.3): Tab „Heute“ als Übersicht (nächstes Training, Woche, Fälliges), „Pläne“ nur mit den Plänen, Verlauf als Schalter „Training“ im Tagebuch. Leiste: Heute · Pläne · Tagebuch · Daten · Mehr. Danach die Optik über alle Seiten.
+
 **Neu in Version 3.1 (Fortschrittsfotos, nach Rückmeldung des Coachs, umgesetzt 16.12.2026):**
 - Tagebuch → Körper: Karte „Fotos“ mit den Ansichten Vorne und Seitlich. Die Bilder sind verdeckt, bis man sie antippt, und werden beim Verlassen der Seite oder der App wieder verdeckt.
 - Aufgenommen wird mit der Kamera-App, ausgewählt in der App. Das Original bleibt in der Fotos-App, die App speichert nur eine Kopie mit 1200 × 1600 Punkten (meist unter 200 KB).

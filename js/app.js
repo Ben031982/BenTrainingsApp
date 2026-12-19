@@ -818,15 +818,36 @@ function renderRest() {
     <div class="grab"></div>
     ${done?.done && !done.warm ? effortRow(x.lastDone, done, workNo(x, x.lastDone)) : ''}
     ${raiseLine(x)}
-    <div class="m center" data-rest-label>${over ? 'Pause vorbei' : 'Pause'}</div>
-    <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="10"/>
-      <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${CIRC * (1 - Math.max(0, rem) / r.total)}" transform="rotate(-90 90 90)"/></svg>
-      <div><b data-rest-time>${over ? '+' + fmtDur(-rem) : fmtDur(rem)}</b><span class="m">von ${fmtDur(r.total)}</span></div></div>
-    <div class="row3"><button class="btn" data-act="restadd" data-s="-15">–15 s</button><button class="btn" data-act="restadd" data-s="15">+15 s</button><button class="btn p" data-act="restclose">Weiter</button></div>
-    <button class="alarm" data-act="alarm">${I.bell}<span><b>Alarm aufs iPhone</b><br><span class="m small">Vor dem Einstecken tippen: Der iOS-Timer klingelt dann auch bei gesperrtem Bildschirm. Zurück zur App über „◀“ oben links.</span></span></button>
-    <div class="card small"><span class="m">Gleich:</span> ${esc(nextSetText())}</div>
-    ${wakeLockSupported() && settings().awake ? '<div class="m small center">Bildschirm bleibt an</div>' : ''}
+    <div class="restrow">
+      <div class="ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="80" fill="none" stroke="#2a2e35" stroke-width="12"/>
+        <circle data-ring cx="90" cy="90" r="80" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${CIRC}" style="stroke-dashoffset:${CIRC * (1 - Math.max(0, rem) / r.total)}" transform="rotate(-90 90 90)"/></svg>
+        <div><span class="m small" data-rest-label>${over ? 'Pause vorbei' : 'Pause'}</span><b data-rest-time>${over ? '+' + fmtDur(-rem) : fmtDur(rem)}</b><span class="m small">von ${fmtDur(r.total)}</span></div></div>
+      <div class="restadj"><button class="btn" data-act="restadd" data-s="15">+15 s</button><button class="btn" data-act="restadd" data-s="-15">–15 s</button></div>
+    </div>
+    ${restNext()}
+    <div class="restbar"><button class="btn bell" data-act="alarm" aria-label="Alarm aufs iPhone">${I.bell}</button><button class="btn p" data-act="restclose">Weiter</button></div>
   </div>`;
+}
+
+/**
+ * What comes after the pause, large. The next set of this exercise can be changed right here;
+ * the first set of the next exercise only shown, it is changed there.
+ */
+function restNext() {
+  const x = curEx();
+  const r = x.rows[x.sel];
+  if (r && !r.done && !x.skipped && !M.isCardio(r)) {
+    return `<section class="restnext act"><div class="ah"><span class="m small">Gleich · ${rowLabel(x, x.sel, true)}</span><span class="m small rn">${esc(x.name)}</span></div>
+      ${isBand(x) && !r.warm ? bandRow(x, r) : ''}
+      ${r.weightKg == null ? '' : stepper('w', r.weightKg, perHand(x.exerciseId) ? 'kg je Hand' : 'kg', 'decimal')}
+      ${M.hasSides(r) ? `<div class="sides">${stepper('repsLeft', r.repsLeft, 'Links', 'numeric', true)}${stepper('repsRight', r.repsRight, 'Rechts', 'numeric', true)}</div>`
+        : r.seconds != null ? stepper('seconds', r.seconds, 'Sekunden', 'numeric') : stepper('reps', r.reps, 'Wdh.', 'numeric')}</section>`;
+  }
+  const nx = S.active.exercises[nextIdx()];
+  if (!nx) return '<section class="restnext card"><span class="m small">Gleich</span><b class="rbig">Training abschließen</b></section>';
+  const i = nx.rows.findIndex((q) => !q.done);
+  const label = M.isCardio(nx.rows[i]) ? 'Gleich' : `Gleich · ${rowLabel(nx, i, true)}`;
+  return `<section class="restnext card"><span class="m small">${label}</span><b class="rbig">${esc(nx.name)}</b><span class="rval">${esc(rowText(nx.rows[i]))}</span></section>`;
 }
 
 /** Seconds to get into position before the countdown starts. */
@@ -2243,6 +2264,13 @@ const ACT = {
     const r = S.active.rest;
     const rem = (r.endAt - Date.now()) / 1000;
     if (rem <= 1) return toast('Die Pause ist schon vorbei');
+    // what the bell does is explained once, then it just sets the alarm
+    if (!S.meta.alarmExplained) {
+      return modal({
+        title: 'Alarm aufs iPhone', text: 'Vor dem Einstecken tippen: Der iOS-Timer klingelt dann auch bei gesperrtem Bildschirm. Zurück zur App kommst du über „◀“ oben links.',
+        buttons: [{ label: 'Alarm stellen', style: 'p', fn: async () => { await setMeta('alarmExplained', true); render(); ACT.alarm(); } }, { label: 'Abbrechen' }],
+      });
+    }
     log('info', 'Alarm an Kurzbefehl übergeben', { sec: Math.round(rem) });
     window.location.href = shortcutUrl(settings().shortcut, rem);
   },

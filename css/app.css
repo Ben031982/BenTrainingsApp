@@ -214,15 +214,23 @@ select.field { background: var(--card); }
 .sheet .effort .m { flex-basis: 100%; text-align: center; margin: 0 0 2px; }
 .sheet .effort .chip { min-height: 44px; padding: 0 16px; font-size: 15px; }
 .grab { width: 40px; height: 5px; border-radius: 3px; background: #3a3f46; margin: 0 auto; }
-.ring { position: relative; width: 190px; height: 190px; margin: 0 auto; }
+.ring { position: relative; width: 132px; height: 132px; flex: none; }
 .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ring circle[data-ring] { transition: stroke-dashoffset .25s linear; }
 .ring div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
-.ring b { font-size: 48px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ring b { font-size: 34px; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.restrow { display: flex; align-items: center; gap: 16px; }
+.restadj { flex: 1; display: grid; gap: 8px; }
+.restnext { display: grid; gap: 10px; }
+.restnext .rn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.restnext.card { gap: 2px; }
+.restnext .rbig { font-size: 20px; }
+.restnext .rval { font-size: 17px; }
+.restbar { display: grid; grid-template-columns: 56px 1fr; gap: 8px; }
+.restbar .bell { display: grid; place-items: center; padding: 0; color: var(--acc); }
+.restbar .bell svg { width: 24px; height: 24px; }
 .sheet.over .ring b { color: var(--acc); }
 .sheet.over { box-shadow: 0 -2px 0 var(--acc); }
-.alarm { display: flex; gap: 12px; align-items: center; border: 1px solid #343840; border-radius: 14px; padding: 10px 12px; color: var(--ink); width: 100%; }
-.alarm svg { flex: none; color: var(--acc); }
 
 /* finish */
 .donebig { width: 68px; height: 68px; border-radius: 34px; background: var(--ok); color: #06210f; display: grid; place-items: center; margin: 8px auto 0; }
